@@ -249,6 +249,7 @@ impl Store {
                             owner: row.get(10)?,
                             locked: row.get(11)?,
                             mine: false,
+                            removable: false,
                         })
                     })
                     .expect("query spaces")
@@ -375,6 +376,33 @@ impl Store {
                 params![org_id, space_id, locked],
             )
             .expect("set space lock");
+    }
+
+    /// Take a space out of `org_id`'s catalog (`delete_space`), its chat with
+    /// it, and close the gap it leaves in the order — `ord` stays the
+    /// position in the catalog, which is what the next `insert_space` is given.
+    pub fn delete_space(&self, org_id: &str, space_id: &str) {
+        let mut conn = self.conn.lock().expect("db lock");
+        let tx = conn.transaction().expect("begin space delete");
+        // Reactions go with their notes (ON DELETE CASCADE).
+        tx.execute(
+            "DELETE FROM notes WHERE org_id = ?1 AND space_id = ?2",
+            params![org_id, space_id],
+        )
+        .expect("delete the space's notes");
+        let ord: i64 = tx
+            .query_row(
+                "DELETE FROM spaces WHERE org_id = ?1 AND space_id = ?2 RETURNING ord",
+                params![org_id, space_id],
+                |row| row.get(0),
+            )
+            .expect("delete space");
+        tx.execute(
+            "UPDATE spaces SET ord = ord - 1 WHERE org_id = ?1 AND ord > ?2",
+            params![org_id, ord],
+        )
+        .expect("close the gap in the space order");
+        tx.commit().expect("commit space delete");
     }
 
     /// Apply one board change atomically: the notes that came down (`removed`)
@@ -524,6 +552,48 @@ mod tests {
 
         store.set_space_locked("acme", "team1", false);
         assert!(!store.load_all()[0].spaces[0].locked);
+    }
+
+    #[test]
+    fn a_deleted_space_takes_its_chat_and_leaves_no_gap_in_the_order() {
+        let store = Store::open_in_memory();
+        store.upsert_org("acme", "Acme");
+        store.insert_space("acme", &SpaceDescriptor::lobby(), 0, 1);
+        for (ord, id) in [(1, "team1"), (2, "team2")] {
+            store.insert_space(
+                "acme",
+                &SpaceDescriptor::team(id, id, TeamLayout::Meeting),
+                ord,
+                3,
+            );
+        }
+        let note = |id| Note {
+            id,
+            author_sub: Some("u".into()),
+            author_name: "U".into(),
+            author_color: DEFAULT_COLOR.into(),
+            text: "hi".into(),
+            ts: 1,
+            reactions: Vec::new(),
+        };
+        store.apply_note_change("acme", &[], Some(("team1", &note(1))));
+        store.apply_note_change("acme", &[], Some(("team2", &note(2))));
+        store.set_reaction("acme", 1, Reaction::parse("👍").unwrap(), "u", true);
+
+        store.delete_space("acme", "team1");
+        // What `create_space` would do next: append at the catalog's length.
+        store.insert_space(
+            "acme",
+            &SpaceDescriptor::team("team3", "team3", TeamLayout::Meeting),
+            2,
+            4,
+        );
+
+        let cat = &store.load_all()[0];
+        let ids: Vec<&str> = cat.spaces.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["lobby", "team2", "team3"]);
+        let notes: Vec<u64> = cat.notes.iter().map(|(_, n)| n.id).collect();
+        assert_eq!(notes, [2]);
     }
 
     #[test]

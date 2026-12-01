@@ -135,6 +135,10 @@ pub struct SpaceDescriptor {
     /// (`OrgInner::view`); always false in the org's own copy.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mine: bool,
+    /// The recipient may delete it (`delete_space`): a team space they own,
+    /// or any team space for an admin. Per recipient, like `mine`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removable: bool,
 }
 
 /// How many members a space holds at once. The voice is a mesh, so every
@@ -163,6 +167,7 @@ impl SpaceDescriptor {
             locked: false,
             owner: None,
             mine: false,
+            removable: false,
         }
     }
 
@@ -185,6 +190,7 @@ impl SpaceDescriptor {
             locked: false,
             owner: None,
             mine: false,
+            removable: false,
         }
     }
 }
@@ -374,6 +380,12 @@ pub enum ClientMsg {
         #[serde(rename = "spaceId")]
         space_id: String,
         locked: bool,
+    },
+
+    /// Delete an empty team space and its chat (its owner or an admin).
+    DeleteSpace {
+        #[serde(rename = "spaceId")]
+        space_id: String,
     },
 
     /// Let in (`admit`) or turn away the member `id` knocking on a locked
@@ -626,7 +638,7 @@ pub enum ServerMsg {
     Pong,
 
     /// A request failed. Codes: auth_failed, org_suspended, space_full,
-    /// space_limit, space_exists, space_locked, unknown_space, forbidden,
+    /// space_limit, space_exists, space_locked, space_occupied, unknown_space, forbidden,
     /// note_empty, note_rate, reaction_rate. On auth_failed or org_suspended the server closes the socket
     /// after this frame.
     Error { code: String, message: String },

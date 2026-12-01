@@ -125,8 +125,9 @@ lobby has no `layout`.
 
 A team space may also carry `locked: true` — entering it takes a knock (see
 §Locked spaces) — and `mine: true`, computed per recipient: they own it,
-which lets them in without knocking and lets them lock and unlock it. Both are
-omitted when false. Whose a space is never crosses the wire otherwise.
+which lets them in without knocking and lets them lock and unlock it — and
+`removable: true`, also per recipient: they may delete it (`delete_space`).
+All three are omitted when false. Whose a space is never crosses the wire otherwise.
 
 ## Locked spaces
 
@@ -232,6 +233,17 @@ may be restricted; see requirements §9.)
 The server persists it and broadcasts the catalog via `spaces`. Anyone but the
 owner — and any space without one — gets `error` code `forbidden`. Pending
 knocks are left to their answer.
+
+### `delete_space` — delete an empty team space (its owner or an admin)
+```json
+{ "t": "delete_space", "spaceId": "team3" }
+```
+The server deletes the space and its chat, and broadcasts the catalog via
+`spaces`. Only a team space can be deleted — never the lobby — and only by its
+owner or an admin (`removable` on the descriptor); anyone else gets `error`
+code `forbidden`. A space with somebody inside is refused with
+`space_occupied`, an unknown one with `unknown_space`. A knock pending on it
+ends as `knock_rejected{reason: "declined"}`.
 
 ### `knock_answer` — let in or turn away a knocker
 ```json
@@ -737,7 +749,7 @@ was answered, withdrawn, timed out, or the asker left. Dismiss it.
 { "t": "error", "code": "space_full", "message": "Team is full (5/5)." }
 ```
 Codes: `auth_failed`, `org_suspended`, `space_full`, `space_limit`,
-`space_exists`, `space_locked`, `unknown_space`, `forbidden`, `org_name`, `note_empty`, `note_rate`,
+`space_exists`, `space_locked`, `space_occupied`, `unknown_space`, `forbidden`, `org_name`, `note_empty`, `note_rate`,
 `reaction_rate`. On
 `auth_failed` or `org_suspended`, the server
 closes the socket after sending this frame.

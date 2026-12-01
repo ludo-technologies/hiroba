@@ -22,7 +22,7 @@ use crate::auth::Role;
 use crate::outbox::Outbox;
 use crate::protocol::{
     NoteInfo, OrgInfo, PeerInfo, PeerPos, Reaction, ReactionInfo, Rect, RosterMember, ServerMsg,
-    SpaceDescriptor, Status, TeamLayout,
+    SpaceDescriptor, SpaceKind, Status, TeamLayout,
 };
 use crate::proximity;
 use crate::store::{Note, OrgCatalog, Store};
@@ -349,10 +349,18 @@ fn owns(desc: &SpaceDescriptor, member: &Member) -> bool {
     desc.owner.is_some() && desc.owner == member.sub
 }
 
+/// May `member` delete the space `desc` describes? A team space, by its owner
+/// or an admin. The one rule behind both `SpaceDescriptor.removable` and
+/// `delete_space`.
+fn can_delete(desc: &SpaceDescriptor, member: &Member) -> bool {
+    desc.kind == SpaceKind::Team && (member.role == Role::Admin || owns(desc, member))
+}
+
 /// `desc` as `member` is shown it.
 fn view(desc: &SpaceDescriptor, member: &Member) -> SpaceDescriptor {
     SpaceDescriptor {
         mine: owns(desc, member),
+        removable: can_delete(desc, member),
         ..desc.clone()
     }
 }
@@ -815,6 +823,17 @@ pub enum CreateSpaceOutcome {
     Duplicate(String),
     /// Asked to start locked by a requester without an account to own it.
     Forbidden,
+}
+
+/// Why a `delete_space` was refused.
+#[derive(Debug, PartialEq)]
+pub enum DeleteSpaceError {
+    /// No such space.
+    Unknown,
+    /// Not a team space, or the requester neither owns it nor is an admin.
+    Forbidden,
+    /// Somebody is inside.
+    Occupied,
 }
 
 /// Why a `post_note` / `remove_note` / `react` was refused.
@@ -1508,6 +1527,45 @@ impl Org {
         guard.spaces.get_mut(space_id).unwrap().desc.locked = locked;
         guard.broadcast_catalog();
         true
+    }
+
+    /// Delete the empty team space `space_id` for member `id` — its owner or
+    /// an admin — with its chat, and broadcast the updated catalog. Anyone
+    /// knocking on it is turned away.
+    pub async fn delete_space(&self, id: &str, space_id: &str) -> Result<(), DeleteSpaceError> {
+        let mut guard = self.inner.lock().await;
+        let (Some(member), Some(space)) = (guard.members.get(id), guard.spaces.get(space_id))
+        else {
+            return Err(DeleteSpaceError::Unknown);
+        };
+        if !can_delete(&space.desc, member) {
+            return Err(DeleteSpaceError::Forbidden);
+        }
+        if !space.member_ids.is_empty() {
+            return Err(DeleteSpaceError::Occupied);
+        }
+        // Write-through first, as in `create_space`.
+        if let Some(s) = &self.store {
+            s.delete_space(&self.id, space_id);
+        }
+        let knockers: Vec<String> = guard
+            .knocks
+            .iter()
+            .filter(|(_, k)| k.space_id == space_id)
+            .map(|(knocker, _)| knocker.clone())
+            .collect();
+        for knocker in knockers {
+            guard.end_knock(&knocker);
+            guard.members[&knocker].tx.send(ServerMsg::KnockRejected {
+                space_id: space_id.to_string(),
+                reason: "declined".to_string(),
+            });
+        }
+        guard.spaces.remove(space_id);
+        guard.space_order.retain(|s| s != space_id);
+        guard.links.remove(space_id);
+        guard.broadcast_catalog();
+        Ok(())
     }
 
     // -----------------------------------------------------------------------
@@ -2997,6 +3055,61 @@ mod tests {
                 CreateSpaceOutcome::Forbidden
             );
         }
+    }
+
+    #[tokio::test]
+    async fn an_empty_team_space_is_deleted_by_its_owner_or_an_admin() {
+        let store = Arc::new(Store::open_in_memory());
+        let org = Org::new("o", "O", Some(store.clone()));
+        let mut owner = connect(&org, "A", Some("a"), Role::Member).await;
+        let mut other = connect(&org, "B", Some("b"), Role::Member).await;
+        let admin = connect(&org, "C", Some("c"), Role::Admin).await;
+        let room = create(&org, &owner, "Focus", true).await;
+
+        // `removable` is per recipient.
+        let removable = |c: &mut Conn, id: &str| {
+            c.drain()
+                .into_iter()
+                .rev()
+                .find_map(|m| match m {
+                    ServerMsg::Spaces { spaces } => Some(spaces),
+                    _ => None,
+                })
+                .unwrap()
+                .into_iter()
+                .find(|s| s.id == id)
+                .map(|s| s.removable)
+        };
+        assert_eq!(removable(&mut owner, &room), Some(true));
+        assert_eq!(removable(&mut other, &room), Some(false));
+
+        use DeleteSpaceError::*;
+        assert_eq!(org.delete_space(&other.id, &room).await, Err(Forbidden));
+        assert_eq!(org.delete_space(&admin.id, "lobby").await, Err(Forbidden));
+        assert_eq!(org.delete_space(&admin.id, "nope").await, Err(Unknown));
+
+        // Not while somebody is inside.
+        org.enter_space(&owner.id, &room).await;
+        org.post_note(&owner.id, "hi").await.unwrap();
+        assert_eq!(org.delete_space(&owner.id, &room).await, Err(Occupied));
+        org.enter_space(&owner.id, "lobby").await;
+
+        // A knock on it is turned away as it goes.
+        org.enter_space(&other.id, &room).await;
+        other.drain();
+        assert_eq!(org.delete_space(&owner.id, &room).await, Ok(()));
+        assert_eq!(removable(&mut other, &room), None);
+        assert!(org.inner.lock().await.knocks.is_empty());
+
+        // An admin deletes a space that is not theirs; the seeded one has no owner.
+        assert_eq!(org.delete_space(&admin.id, "dev").await, Ok(()));
+
+        // Gone from the store too, chat included, and the next one appends.
+        create(&org, &owner, "Next", false).await;
+        let cat = &store.load_all()[0];
+        let names: Vec<&str> = cat.spaces.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Lobby", "Next"]);
+        assert!(cat.notes.is_empty());
     }
 
     #[tokio::test]

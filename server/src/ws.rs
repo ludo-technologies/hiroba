@@ -34,7 +34,7 @@ use crate::protocol::{ClientMsg, PeerPos, ServerMsg};
 use crate::proximity;
 use crate::registry::OrgRegistry;
 use crate::state::{
-    CreateSpaceOutcome, EnterOutcome, NoteError, PageOutcome, RenameOrgError, MAX_ORG_NAME_CHARS,
+    CreateSpaceOutcome, DeleteSpaceError, EnterOutcome, NoteError, PageOutcome, RenameOrgError, MAX_ORG_NAME_CHARS,
     MAX_SPACES_PER_ORG, NOTE_COOLDOWN,
 };
 
@@ -308,6 +308,30 @@ pub async fn handle_ws(
                                     code: "forbidden".to_string(),
                                     message: "Only the space's owner can lock or unlock it."
                                         .to_string(),
+                                })
+                                .await;
+                        }
+                    }
+                    Ok(ClientMsg::DeleteSpace { space_id }) => {
+                        let err = match org.delete_space(&pid, &space_id).await {
+                            Ok(()) => None,
+                            Err(DeleteSpaceError::Unknown) => {
+                                Some(("unknown_space", format!("No such space: {space_id}")))
+                            }
+                            Err(DeleteSpaceError::Forbidden) => Some((
+                                "forbidden",
+                                "Only a team space's owner or an admin can delete it.".to_string(),
+                            )),
+                            Err(DeleteSpaceError::Occupied) => Some((
+                                "space_occupied",
+                                "Only an empty space can be deleted.".to_string(),
+                            )),
+                        };
+                        if let Some((code, message)) = err {
+                            let _ = tx
+                                .send(ServerMsg::Error {
+                                    code: code.to_string(),
+                                    message,
                                 })
                                 .await;
                         }

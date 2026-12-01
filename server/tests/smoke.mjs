@@ -266,6 +266,21 @@ class Client {
   const dup = await A.wait((m) => m.t === "error" && m.code === "space_exists");
   ok(!!dup, "create_space with an existing name is rejected with space_exists");
 
+  // delete_space: refused while someone is inside, then gone for the whole org.
+  A.clear(); B.clear();
+  A.send({ t: "enter_space", spaceId: design.id });
+  await A.wait((m) => m.t === "space_snapshot" && m.spaceId === design.id);
+  B.send({ t: "delete_space", spaceId: design.id });
+  ok(!!(await B.wait((m) => m.t === "error" && m.code === "space_occupied")), "delete_space is refused while someone is inside");
+  A.send({ t: "enter_space", spaceId: "lobby" });
+  await A.wait((m) => m.t === "space_snapshot" && m.spaceId === "lobby");
+  A.clear(); B.clear();
+  B.send({ t: "delete_space", spaceId: design.id });
+  const gone = (m) => m.t === "spaces" && !m.spaces?.some((s) => s.id === design.id);
+  ok(!!(await A.wait(gone)) && !!(await B.wait(gone)), "delete_space broadcasts the catalog without the space");
+  B.send({ t: "delete_space", spaceId: "lobby" });
+  ok(!!(await B.wait((m) => m.t === "error" && m.code === "forbidden")), "the lobby cannot be deleted");
+
   // ── 6) set_status → presence ────────────────────────────────────────────
   A.clear(); B.clear();
   A.send({ t: "set_status", dnd: true });
