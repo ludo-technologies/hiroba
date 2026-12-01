@@ -15,6 +15,9 @@ from v1 are **reused**, now scoped to whichever space a client is currently in.
 - All frames are **UTF-8 JSON text frames**. No binary frames.
 - Every message is a JSON object with a `"t"` field (string) discriminating the
   message type. Unknown message types MUST be ignored (forward-compat).
+- Changes are **additive**: a new message type or a new optional field. A type
+  or field a released client sends or reads is not removed, renamed or given
+  another meaning, so a server always works with clients older than itself.
 - The server also serves `GET /health` → `200 OK` body `ok` for liveness checks.
 - Chat attachments travel over HTTP on the same host, never the WebSocket:
   see [Attachments](#attachments-http).
