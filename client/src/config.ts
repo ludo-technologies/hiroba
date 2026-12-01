@@ -132,9 +132,19 @@ export async function resolveIceServers(
  * Throws if `wsUrl` is not a parseable URL.
  */
 export function iceEndpointFromWs(wsUrl: string): string {
+  return `${httpOriginFromWs(wsUrl)}/ice`;
+}
+
+/** The sibling `/files` endpoint, where chat attachments are uploaded
+ *  (`POST`) and, with `/{id}` appended, fetched. */
+export function filesEndpointFromWs(wsUrl: string): string {
+  return `${httpOriginFromWs(wsUrl)}/files`;
+}
+
+function httpOriginFromWs(wsUrl: string): string {
   const u = new URL(wsUrl);
   const httpProto = u.protocol === "wss:" ? "https:" : "http:";
-  return `${httpProto}//${u.host}/ice`;
+  return `${httpProto}//${u.host}`;
 }
 
 /**

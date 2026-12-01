@@ -54,7 +54,7 @@ import {
   startDeepLinkListener,
   webSignInFromLocation,
 } from "./deeplink.js";
-import { resolveIceServers, type IceResolution } from "./config.js";
+import { filesEndpointFromWs, resolveIceServers, type IceResolution } from "./config.js";
 import { locale, spaceLabel, t } from "./i18n.js";
 import {
   askToJoin,
@@ -350,7 +350,7 @@ const ui = new UIManager(
     onOpenInvitePanel: handleOpenInvitePanel,
     onIssueInvite: handleIssueInvite,
     onRevokeInvite: handleRevokeInvite,
-    onPostNote: (text) => session?.net.send({ t: "post_note", text }),
+    onPostNote: handlePostNote,
     onRemoveNote: (id) => session?.net.send({ t: "remove_note", id }),
     onReact: (id, emoji) => session?.net.send({ t: "react", id, emoji }),
     onSetChatOpen: (open) => setChatOpen(open, false, open),
@@ -2181,6 +2181,9 @@ function initSession(net: HirobaNet, msg: WelcomeMsg, iceServers: RTCIceServer[]
     onInputActivity,
   );
 
+  // Until the server says it takes attachments (`attachments`), it takes none.
+  ui.setChatFiles(filesUrl(), null);
+
   session = {
     net,
     input,
@@ -2631,6 +2634,8 @@ function bindServerMessages(net: HirobaNet): void {
     wake();
   });
 
+  net.on("attachments", (e) => ui.setChatFiles(filesUrl(), e.detail));
+
   net.on("notes", (e) => {
     // A broadcast from the space we just left can still be in flight.
     if (!session || e.detail.spaceId !== session.spaceId) return;
@@ -2863,13 +2868,55 @@ function bindServerMessages(net: HirobaNet): void {
   // --- Errors ---
 
   net.on("error", (e) => {
-    if (e.detail.code === "note_empty" || e.detail.code === "note_rate") ui.restoreChatDraft();
+    if (["note_empty", "note_rate", "note_files"].includes(e.detail.code)) ui.restoreChatDraft();
     const copy =
       e.detail.code === "space_locked" ? t.errSpaceLocked
       : e.detail.code === "space_occupied" ? t.errSpaceOccupied
       : e.detail.message;
     ui.showToast(copy, "error");
   });
+}
+
+/** Where the server we are connected to keeps chat attachments. */
+function filesUrl(): string {
+  return filesEndpointFromWs(lastJoin!.serverUrl);
+}
+
+/** Post a chat message: its files go up first (`POST /files`), then the
+ *  message names them. Resolves to whether it was sent — an upload that
+ *  fails says why and leaves the draft to send again. */
+async function handlePostNote(text: string, files: File[]): Promise<boolean> {
+  const s = session;
+  if (!s) return false;
+  const ids: string[] = [];
+  if (files.length > 0) {
+    const token = await renewToken(s);
+    for (const file of files) {
+      const headers: Record<string, string> = {
+        "content-type": file.type || "application/octet-stream",
+      };
+      if (token) headers.authorization = `Bearer ${token}`;
+      let status = 0;
+      try {
+        const res = await fetch(`${filesUrl()}?name=${encodeURIComponent(file.name)}`, {
+          method: "POST",
+          headers,
+          body: file,
+        });
+        status = res.status;
+        if (res.ok) ids.push(((await res.json()) as { id: string }).id);
+      } catch {
+        // The network; `status` stays 0.
+      }
+      if (session !== s) return false;
+      if (status !== 200) {
+        ui.showToast(status === 507 ? t.chatFilesFull : t.chatUploadFailed, "error");
+        return false;
+      }
+    }
+  }
+  s.net.send(ids.length > 0 ? { t: "post_note", text, files: ids } : { t: "post_note", text });
+  return true;
 }
 
 /** Delete a space (confirmed in the UI); the `spaces` that follows redraws the tabs. */

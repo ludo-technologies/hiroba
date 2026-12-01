@@ -673,6 +673,19 @@
       </div>
     </div>
 
+    <!-- An image from the chat, at full size. -->
+    <div id="chat-lightbox" class="overlay lightbox" hidden>
+      <figure class="lightbox-card" role="dialog" aria-modal="true" aria-labelledby="chat-lightbox-name">
+        <img id="chat-lightbox-img" alt="" />
+        <figcaption>
+          <span id="chat-lightbox-name" class="lightbox-name"></span>
+          <a id="chat-lightbox-open" class="ghost-btn" target="_blank" rel="noopener noreferrer"
+             data-i18n="chatOpenInBrowser">Open in browser</a>
+          <button id="chat-lightbox-close" type="button" class="ghost-btn" data-i18n="closePanel">Close</button>
+        </figcaption>
+      </figure>
+    </div>
+
     <!-- macOS Screen Recording permission explainer: without the TCC grant a
          whole-display capture silently yields black frames, so a toast is not
          enough — deep-link to System Settings and offer the relaunch macOS
@@ -765,7 +778,18 @@
         </button>
       </header>
       <ol id="chat-log" class="chat-log"></ol>
+      <!-- What the next message will carry: files picked, pasted or dropped. -->
+      <ul id="chat-staged" class="chat-staged" hidden></ul>
       <form id="chat-form" class="chat-form">
+        <!-- There only on a server that takes attachments. -->
+        <button id="chat-attach" type="button" class="chat-attach" hidden
+                data-i18n-title="chatAttach" data-i18n-arialabel="chatAttach">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8" />
+          </svg>
+        </button>
+        <input id="chat-file" type="file" multiple hidden />
         <input id="chat-input" type="text" maxlength="500" autocomplete="off"
                data-i18n-placeholder="chatPlaceholder" data-i18n-arialabel="chatPlaceholder" />
         <button id="chat-send" type="submit" class="chat-send"

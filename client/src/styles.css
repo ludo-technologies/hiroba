@@ -2648,10 +2648,77 @@ a.hud-pill {
   background: rgba(184, 72, 48, 0.12);
 }
 
+/* What a message carries, under its text: images to look at, anything else
+   to download. */
+.chat-files {
+  grid-column: 2;
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  min-width: 0;
+}
+
+/* A fixed height, so a picture arriving late never moves the text below it. */
+.chat-image {
+  height: 140px;
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--paper-2);
+  cursor: zoom-in;
+}
+
+.chat-image img {
+  display: block;
+  height: 100%;
+  min-width: 60px;
+  max-width: 100%;
+  object-fit: cover;
+}
+
+.chat-image:hover {
+  border-color: var(--accent);
+}
+
+.chat-file {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 11px;
+  border: 1px solid var(--edge-2);
+  border-radius: var(--radius-btn);
+  background: #fff;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.chat-file:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.chat-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-file-size {
+  flex: none;
+  color: var(--ink-mute);
+  font-size: 12px;
+}
+
 /* What the room made of a message, under its text. Ours carry the accent. */
 .chat-reactions {
   grid-column: 2;
-  grid-row: 3;
+  grid-row: 4;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -2733,11 +2800,154 @@ a.hud-pill {
   color: var(--ink-mute);
 }
 
+/* The files the next message will carry, above the input they go out with. */
+.chat-staged {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 8px 12px 0;
+  border-top: 1px solid var(--edge);
+}
+
+.chat-staged[hidden] {
+  display: none;
+}
+
+.chat-staged.is-sending {
+  opacity: 0.55;
+}
+
+.chat-staged-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 8px;
+  border-radius: 8px;
+  background: var(--paper-2);
+}
+
+.chat-staged-file img {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-left: -4px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
+.chat-staged-file .chat-file-name {
+  flex: 1;
+}
+
+.chat-staged-remove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-mute);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chat-staged-remove:hover {
+  color: var(--danger);
+  background: rgba(184, 72, 48, 0.12);
+}
+
 .chat-form {
   display: flex;
   gap: 8px;
   padding: 10px 12px 12px;
   border-top: 1px solid var(--edge);
+}
+
+.chat-staged:not([hidden]) + .chat-form {
+  border-top: none;
+}
+
+.chat-attach {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--edge-2);
+  border-radius: var(--radius-btn);
+  background: #fff;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.chat-attach[hidden] {
+  display: none;
+}
+
+.chat-attach:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-form.is-sending .chat-send,
+.chat-form.is-sending .chat-attach {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+/* A file is over the panel: letting go attaches it. */
+.chat-panel.is-dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+}
+
+/* An image from the chat at full size, on the same paper as any card. */
+.lightbox-card {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 100%;
+  padding: 12px;
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  box-shadow: var(--shadow-card);
+}
+
+.lightbox-card img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 150px);
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.lightbox-card figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lightbox-card .ghost-btn {
+  flex: none;
+  text-decoration: none;
+}
+
+.lightbox-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  font-size: 13px;
 }
 
 #chat-input {

@@ -12,6 +12,7 @@ import {
   getIceServers,
   resolveIceServers,
   iceEndpointFromWs,
+  filesEndpointFromWs,
 } from "../.test-build/config.js";
 
 // getIceServers reads globalThis.window?.__HIROBA_CONFIG__. In Node there is no
@@ -94,6 +95,11 @@ test("iceEndpointFromWs maps ws→http and wss→https, swapping /ws for /ice", 
   assert.equal(iceEndpointFromWs("ws://127.0.0.1:8787/ws"), "http://127.0.0.1:8787/ice");
   assert.equal(iceEndpointFromWs("wss://hiroba.example.com/ws"), "https://hiroba.example.com/ice");
   assert.equal(iceEndpointFromWs("wss://host:9000/ws"), "https://host:9000/ice");
+});
+
+test("filesEndpointFromWs is the /files sibling on the same host", () => {
+  assert.equal(filesEndpointFromWs("ws://127.0.0.1:8787/ws"), "http://127.0.0.1:8787/files");
+  assert.equal(filesEndpointFromWs("wss://hiroba.example.com/ws"), "https://hiroba.example.com/files");
 });
 
 // ── resolveIceServers: override → server /ice → STUN ───────────────────────

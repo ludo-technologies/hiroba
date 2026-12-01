@@ -14,7 +14,14 @@
  * so the layers stay decoupled.
  */
 
-import { REACTIONS, type NoteInfo, type Reaction, type SpaceDescriptor, type TeamLayout } from "./protocol.js";
+import {
+  REACTIONS,
+  type FileInfo,
+  type NoteInfo,
+  type Reaction,
+  type SpaceDescriptor,
+  type TeamLayout,
+} from "./protocol.js";
 import { paintLayoutPreview, type Fill, type RoomInset } from "./render.js";
 import { NEXT_DOCK, type VideoDock } from "./videolayout.js";
 import { luminance, mixHex } from "./color.js";
@@ -299,6 +306,15 @@ const elChatClose = $<HTMLButtonElement>("chat-close");
 const elChatLog = $<HTMLOListElement>("chat-log");
 const elChatForm = $<HTMLFormElement>("chat-form");
 const elChatInput = $<HTMLInputElement>("chat-input");
+const elChatSend = $<HTMLButtonElement>("chat-send");
+const elChatAttach = $<HTMLButtonElement>("chat-attach");
+const elChatFile = $<HTMLInputElement>("chat-file");
+const elChatStaged = $<HTMLUListElement>("chat-staged");
+const elChatLightbox = $<HTMLDivElement>("chat-lightbox");
+const elChatLightboxImg = $<HTMLImageElement>("chat-lightbox-img");
+const elChatLightboxName = $<HTMLSpanElement>("chat-lightbox-name");
+const elChatLightboxOpen = $<HTMLAnchorElement>("chat-lightbox-open");
+const elChatLightboxClose = $<HTMLButtonElement>("chat-lightbox-close");
 const elChatToggle = $<HTMLButtonElement>("chat-toggle");
 const elSpaceLock = $<HTMLButtonElement>("space-lock");
 const elChatUnread = $<HTMLSpanElement>("chat-unread");
@@ -622,8 +638,9 @@ export interface UICallbacks {
   onSetSpaceLock(locked: boolean): void;
   /** Delete the space `spaceId` — already confirmed. */
   onDeleteSpace(spaceId: string): void;
-  /** Post a message to the current space's chat. */
-  onPostNote(text: string): void;
+  /** Post a message, with `files` attached, to the current space's chat.
+   *  Resolves to whether it went out: false leaves the draft as it is. */
+  onPostNote(text: string, files: File[]): Promise<boolean>;
   /** Delete a message from the chat. */
   onRemoveNote(id: number): void;
   /** Add our reaction to a message, or take it back. */
@@ -757,6 +774,22 @@ function nameInk(hex: string): string {
 /** Trailing punctuation that is prose, not part of a pasted URL. */
 const URL_TRAIL = /[.,;:!?)\]}>'"。、）」』]+$/;
 
+/** What the server lets a message carry (`attachments`). */
+export interface ChatLimits {
+  maxBytes: number;
+  maxPerNote: number;
+}
+
+/** The types the server serves to be shown in place (files.rs
+ *  `is_inline_image`); anything else comes as a download. */
+const INLINE_IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+
+function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 /** Message text as nodes, with `http(s)://` runs as links that open outside
  *  the app (same `_blank` as the HUD's download link). */
 function linkify(text: string): Array<Node> {
@@ -866,6 +899,15 @@ export class UIManager {
   private closeTabPopup: (() => void) | null = null;
   /** The message last sent, to put back in the input if the server refuses it. */
   private sentNote = "";
+  private sentFiles: File[] = [];
+  /** Where attachments live (`…/files`), and what the server takes; null
+   *  when it takes none. */
+  private chatFilesUrl = "";
+  private chatLimits: ChatLimits | null = null;
+  /** What the next message will carry, and the object URLs of its previews. */
+  private stagedFiles: File[] = [];
+  private stagedPreviews: string[] = [];
+  private chatSending = false;
   private lastMembers: MemberEntry[] | null = null;
   private lastReconnect: { attempt: number; max: number; offline: boolean } | null = null;
   private lastUpdateVersion: string | null = null;
@@ -2969,7 +3011,126 @@ export class UIManager {
   /** The server refused the message: hand it back to fix or re-send, unless
    *  something newer is already being typed. */
   restoreChatDraft(): void {
-    if (!elChatInput.value) elChatInput.value = this.sentNote;
+    if (elChatInput.value || this.stagedFiles.length > 0) return;
+    elChatInput.value = this.sentNote;
+    this.setStaged(this.sentFiles);
+  }
+
+  /** Where this server keeps attachments, and what it takes (`limits` null:
+   *  none — the attach button goes, messages that carry files still show). */
+  setChatFiles(url: string, limits: ChatLimits | null): void {
+    this.chatFilesUrl = url;
+    this.chatLimits = limits;
+    elChatAttach.hidden = limits === null;
+    if (!limits) this.setStaged([]);
+  }
+
+  /** Add `files` to what the next message will carry, as far as the
+   *  server's limits allow; say why for each one left out. */
+  private stageFiles(files: File[]): void {
+    const limits = this.chatLimits;
+    if (!limits || this.chatSending) return;
+    const staged = [...this.stagedFiles];
+    for (const file of files) {
+      if (file.size === 0) {
+        // A folder, or a file with nothing in it.
+        this.showToast(t.chatUploadFailed, "error");
+      } else if (file.size > limits.maxBytes) {
+        this.showToast(t.chatFileTooBig(file.name, fileSize(limits.maxBytes)), "error");
+      } else if (staged.length >= limits.maxPerNote) {
+        this.showToast(t.chatTooManyFiles(limits.maxPerNote), "error");
+        break;
+      } else {
+        staged.push(file);
+      }
+    }
+    this.setStaged(staged);
+  }
+
+  private setStaged(files: File[]): void {
+    for (const url of this.stagedPreviews) URL.revokeObjectURL(url);
+    this.stagedPreviews = [];
+    this.stagedFiles = files;
+    elChatStaged.hidden = files.length === 0;
+    elChatStaged.replaceChildren(
+      ...files.map((file) => {
+        const li = document.createElement("li");
+        li.className = "chat-staged-file";
+        if (INLINE_IMAGES.has(file.type)) {
+          const url = URL.createObjectURL(file);
+          this.stagedPreviews.push(url);
+          const img = document.createElement("img");
+          img.src = url;
+          img.alt = "";
+          li.appendChild(img);
+        }
+        const name = document.createElement("span");
+        name.className = "chat-file-name";
+        name.textContent = file.name;
+        const size = document.createElement("span");
+        size.className = "chat-file-size";
+        size.textContent = fileSize(file.size);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "chat-staged-remove";
+        remove.title = t.chatRemoveFile;
+        remove.setAttribute("aria-label", t.chatRemoveFile);
+        remove.textContent = "×";
+        remove.addEventListener("click", () => {
+          if (!this.chatSending) this.setStaged(this.stagedFiles.filter((f) => f !== file));
+        });
+        li.append(name, size, remove);
+        return li;
+      }),
+    );
+  }
+
+  /** While a message's files upload, the draft is neither changed nor sent
+   *  again. */
+  private setChatSending(sending: boolean): void {
+    this.chatSending = sending;
+    elChatForm.classList.toggle("is-sending", sending);
+    elChatStaged.classList.toggle("is-sending", sending);
+    for (const el of [elChatInput, elChatSend, elChatAttach]) el.disabled = sending;
+  }
+
+  /** One attachment of a message: an image shows and opens at full size, any
+   *  other file is a link that downloads it (outside the app, like a link in
+   *  the text). */
+  private chatFile(file: FileInfo): HTMLElement {
+    const url = `${this.chatFilesUrl}/${file.id}`;
+    if (INLINE_IMAGES.has(file.mime)) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "chat-image";
+      open.title = file.name;
+      open.setAttribute("aria-label", file.name);
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "";
+      img.loading = "lazy";
+      open.appendChild(img);
+      open.addEventListener("click", () => {
+        elChatLightboxImg.src = url;
+        elChatLightboxName.textContent = file.name;
+        elChatLightboxOpen.href = url;
+        elChatLightbox.hidden = false;
+      });
+      return open;
+    }
+    const a = document.createElement("a");
+    a.className = "chat-file";
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    const name = document.createElement("span");
+    name.className = "chat-file-name";
+    name.textContent = file.name;
+    const size = document.createElement("span");
+    size.className = "chat-file-size";
+    size.textContent = fileSize(file.size);
+    a.append(name, size);
+    return a;
   }
 
   /** The whole chat, oldest first, as a message log: consecutive messages by
@@ -3062,6 +3223,14 @@ export class UIManager {
     text.className = "chat-text";
     text.append(...linkify(note.text));
     li.appendChild(text);
+
+    const files = note.files ?? [];
+    if (files.length > 0) {
+      const row = document.createElement("div");
+      row.className = "chat-files";
+      row.append(...files.map((f) => this.chatFile(f)));
+      li.appendChild(row);
+    }
 
     const reactions = note.reactions ?? [];
     if (reactions.length > 0) {
@@ -3737,13 +3906,56 @@ export class UIManager {
     elChatForm.addEventListener("submit", (e) => {
       e.preventDefault();
       const text = elChatInput.value.trim();
-      if (!text) return;
-      // Cleared now rather than on the next `notes`: that may be someone
-      // else's change. A refusal reaches only us (restoreChatDraft).
-      this.sentNote = text;
-      elChatInput.value = "";
-      this.callbacks.onPostNote(text);
+      const files = this.stagedFiles;
+      if ((!text && files.length === 0) || this.chatSending) return;
+      this.setChatSending(true);
+      void this.callbacks.onPostNote(text, files).then((sent) => {
+        this.setChatSending(false);
+        if (!sent) return;
+        // Cleared now rather than on the next `notes`: that may be someone
+        // else's change. A refusal reaches only us (restoreChatDraft).
+        this.sentNote = text;
+        this.sentFiles = files;
+        elChatInput.value = "";
+        this.setStaged([]);
+      });
     });
+    // Three ways in for a file: the button, the clipboard, a drop on the panel.
+    elChatAttach.addEventListener("click", () => elChatFile.click());
+    elChatFile.addEventListener("change", () => {
+      const files = [...(elChatFile.files ?? [])];
+      elChatFile.value = ""; // re-picking the same file must re-fire change
+      this.stageFiles(files);
+    });
+    elChatInput.addEventListener("paste", (e) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (files.length === 0 || !this.chatLimits) return;
+      e.preventDefault();
+      this.stageFiles(files);
+    });
+    const carriesFiles = (e: DragEvent) =>
+      this.chatLimits !== null && (e.dataTransfer?.types.includes("Files") ?? false);
+    elChatPanel.addEventListener("dragover", (e) => {
+      if (carriesFiles(e)) elChatPanel.classList.add("is-dropping");
+    });
+    elChatPanel.addEventListener("dragleave", (e) => {
+      if (!elChatPanel.contains(e.relatedTarget as Node | null)) elChatPanel.classList.remove("is-dropping");
+    });
+    elChatPanel.addEventListener("drop", (e) => {
+      elChatPanel.classList.remove("is-dropping");
+      if (carriesFiles(e)) this.stageFiles([...e.dataTransfer!.files]);
+    });
+    // A file dropped on the window — the chat or anywhere else — must never
+    // make the webview navigate to it.
+    for (const type of ["dragover", "drop"] as const) {
+      window.addEventListener(type, (e) => e.preventDefault());
+    }
+    const hideLightbox = () => {
+      elChatLightbox.hidden = true;
+      elChatLightboxImg.removeAttribute("src");
+    };
+    bindOverlayDismiss(elChatLightbox, hideLightbox);
+    elChatLightboxClose.addEventListener("click", hideLightbox);
     // Escape hands the keyboard back to walking.
     elChatInput.addEventListener("keydown", (e) => {
       if (e.key === "Escape") elChatInput.blur();

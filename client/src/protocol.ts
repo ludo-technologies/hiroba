@@ -114,6 +114,16 @@ export interface ReactionInfo {
   mine: boolean;
 }
 
+/** A file attached to a chat message; `GET /files/{id}` serves it. */
+export interface FileInfo {
+  id: string;
+  name: string;
+  /** What the uploader's browser said it is. */
+  mime: string;
+  /** Bytes. */
+  size: number;
+}
+
 /** One message in a space's chat, as the server shows it to *us*. */
 export interface NoteInfo {
   id: number;
@@ -130,6 +140,8 @@ export interface NoteInfo {
   /** In `REACTIONS` order, emoji nobody chose left out. A server from before
    *  reactions sends none. */
   reactions?: ReactionInfo[];
+  /** What is attached; absent when nothing is. The text may then be empty. */
+  files?: FileInfo[];
 }
 
 /**
@@ -233,6 +245,8 @@ export interface RenameOrgMsg {
 export interface PostNoteMsg {
   t: "post_note";
   text: string;
+  /** Uploads (`POST /files` ids) to attach. */
+  files?: string[];
 }
 
 /** Delete a message from the current space's chat (author or admin only). */
@@ -422,6 +436,16 @@ export interface NotesMsg {
   canReact?: boolean;
 }
 
+/** The server takes chat attachments, within these limits. Follows `welcome`;
+ *  a server that never sends it takes none. */
+export interface AttachmentsMsg {
+  t: "attachments";
+  /** Largest file, in bytes. */
+  maxBytes: number;
+  /** Most files on one message. */
+  maxPerNote: number;
+}
+
 /** Org roster upsert (a member joined or changed). Upsert by `id`. */
 export interface PresenceMsg {
   t: "presence";
@@ -607,6 +631,7 @@ export interface ErrorMsg {
     | "org_name"
     | "note_empty"
     | "note_rate"
+    | "note_files"
     | "reaction_rate";
   message: string;
 }
@@ -618,6 +643,7 @@ export type ServerMsg =
   | SpacesMsg
   | OrgMsg
   | NotesMsg
+  | AttachmentsMsg
   | PresenceMsg
   | PresenceLeftMsg
   | SpaceJoinedMsg
