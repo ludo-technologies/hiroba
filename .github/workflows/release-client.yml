@@ -5,6 +5,7 @@
 #   2. Write client/release-notes/<version>.md (the update banner's "What's new";
 #      format in client/src/release-notes.ts). The release fails without it.
 #   3. git tag v0.1.0 && git push origin v0.1.0
+#      The tagged commit must pass ci.yml: the builds wait for it.
 #   4. Wait for all matrix jobs; assets appear on the Release page.
 #
 # Every secret below is an environment secret of `release`, which only `v*`
@@ -36,6 +37,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   # The Release body: boilerplate, then client/release-notes/<version>.md.
   # tauri-action also writes the body into latest.json as `notes`, which is
   # what the update banner's "What's new" shows. A tag without a notes file,
@@ -84,7 +88,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   publish-tauri:
-    needs: release-notes
+    needs: [release-notes, ci]
     environment: release
     permissions:
       contents: write

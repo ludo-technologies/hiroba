@@ -1,5 +1,7 @@
 # Build and test every pull request (Dependabot's included) and every push to
 # main: the unit suites of `make test`, plus the client builds a release runs.
+# The two release workflows call this first, so a tag on a commit that fails
+# here publishes nothing.
 
 name: CI
 
@@ -7,9 +9,12 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
+# github.workflow is the caller's name in a called run, so the two release
+# workflows on one tag do not cancel each other.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
