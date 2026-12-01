@@ -377,6 +377,7 @@ const ui = new UIManager(
     onEnterSpace: handleEnterSpace,
     onCreateSpace: handleCreateSpace,
     onSetSpaceLock: handleSetSpaceLock,
+    onDeleteSpace: handleDeleteSpace,
     onWave: handleWave,
     onPage: handlePage,
     onDismissMissed: clearMissedCall,
@@ -2863,8 +2864,19 @@ function bindServerMessages(net: HirobaNet): void {
 
   net.on("error", (e) => {
     if (e.detail.code === "note_empty" || e.detail.code === "note_rate") ui.restoreChatDraft();
-    ui.showToast(e.detail.code === "space_locked" ? t.errSpaceLocked : e.detail.message, "error");
+    const copy =
+      e.detail.code === "space_locked" ? t.errSpaceLocked
+      : e.detail.code === "space_occupied" ? t.errSpaceOccupied
+      : e.detail.message;
+    ui.showToast(copy, "error");
   });
+}
+
+/** Delete a space (confirmed in the UI); the `spaces` that follows redraws the tabs. */
+function handleDeleteSpace(spaceId: string): void {
+  if (!session) return;
+  markActive();
+  session.net.send({ t: "delete_space", spaceId });
 }
 
 function knockRejectedCopy(reason: "declined" | "timeout" | "full", space: string): string {

@@ -446,6 +446,15 @@ export interface Profile {
 const GEAR_SVG =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M19.4 15a1.6 1.6 0 0 0 .32 1.76l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.6 1.6 0 0 0-1.76-.32 1.6 1.6 0 0 0-.97 1.46V21a2 2 0 1 1-4 0v-.09a1.6 1.6 0 0 0-1.05-1.46 1.6 1.6 0 0 0-1.76.32l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.6 1.6 0 0 0 .32-1.76 1.6 1.6 0 0 0-1.46-.97H3a2 2 0 1 1 0-4h.09a1.6 1.6 0 0 0 1.46-1.05 1.6 1.6 0 0 0-.32-1.76l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.6 1.6 0 0 0 1.76.32h.09a1.6 1.6 0 0 0 .97-1.46V3a2 2 0 1 1 4 0v.09a1.6 1.6 0 0 0 .97 1.46 1.6 1.6 0 0 0 1.76-.32l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.6 1.6 0 0 0-.32 1.76V9a1.6 1.6 0 0 0 1.46.97H21a2 2 0 1 1 0 4h-.09a1.6 1.6 0 0 0-1.46.97z" /></svg>';
 
+/** Put the popup `el` under `anchor`, pulled left as far as needed to stay on
+ *  screen (12px matches the popup's max-width gutter). */
+function placeUnder(el: HTMLElement, anchor: Element): void {
+  const r = anchor.getBoundingClientRect();
+  const maxLeft = window.innerWidth - el.offsetWidth - 12;
+  el.style.left = `${Math.max(12, Math.min(r.left, maxLeft))}px`;
+  el.style.top = `${r.bottom + 8}px`;
+}
+
 /** A padlock, shut or open: on a locked space's tab, on the HUD's lock
  *  button, and on the create picker's lock toggle. */
 function lockSvg(shut: boolean, size: number): string {
@@ -611,6 +620,8 @@ export interface UICallbacks {
   onCreateSpace(name: string, layout: TeamLayout, locked: boolean): void;
   /** The HUD's lock button: lock or unlock the space we are in (ours). */
   onSetSpaceLock(locked: boolean): void;
+  /** Delete the space `spaceId` — already confirmed. */
+  onDeleteSpace(spaceId: string): void;
   /** Post a message to the current space's chat. */
   onPostNote(text: string): void;
   /** Delete a message from the chat. */
@@ -852,7 +863,7 @@ export class UIManager {
   private lastChatNewFrom: number | null = null;
   private lastChatCanReact = false;
   /** Cancels an open "+" name input and its layout picker (null when closed). */
-  private cancelCreateSpace: (() => void) | null = null;
+  private closeTabPopup: (() => void) | null = null;
   /** The message last sent, to put back in the input if the server refuses it. */
   private sentNote = "";
   private lastMembers: MemberEntry[] | null = null;
@@ -2473,8 +2484,8 @@ export class UIManager {
   /** Rebuild the space tabs from the catalog, marking the current one active,
    *  and show the HUD's lock button while the current one is ours. */
   renderTabs(spaces: SpaceDescriptor[], currentSpaceId: string): void {
-    // The picker lives outside the tab row, so removing the input won't take it along.
-    this.cancelCreateSpace?.();
+    // A popup lives outside the tab row, so rebuilding the row won't take it along.
+    this.closeTabPopup?.();
     elTabs.replaceChildren();
     for (const sp of spaces) {
       const b = document.createElement("button");
@@ -2497,6 +2508,19 @@ export class UIManager {
         if (sp.id !== currentSpaceId) this.callbacks.onEnterSpace(sp.id);
       });
       elTabs.appendChild(b);
+
+      // Only an empty space is deleted, and we are standing in the current one.
+      if (sp.removable && sp.id !== currentSpaceId) {
+        b.classList.add("has-delete");
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "tab-delete";
+        del.textContent = "×";
+        del.title = t.deleteSpaceTitle(label);
+        del.setAttribute("aria-label", del.title);
+        del.addEventListener("click", () => this._confirmDeleteSpace(sp.id, label, del));
+        elTabs.appendChild(del);
+      }
     }
 
     // "+" — create a new team space via a small inline input.
@@ -2598,7 +2622,7 @@ export class UIManager {
     const close = () => {
       if (done) return;
       done = true;
-      this.cancelCreateSpace = null;
+      this.closeTabPopup = null;
       picker.remove();
       input.replaceWith(addBtn);
     };
@@ -2646,19 +2670,64 @@ export class UIManager {
       });
       lock.addEventListener("blur", blur);
     }
-    this.cancelCreateSpace = close;
+    this.closeTabPopup = close;
     addBtn.replaceWith(input);
 
     // Focus first: it can scroll the tab row, which moves the input.
     input.focus();
     document.body.appendChild(picker);
     for (const c of choices) paintLayoutPreview(c.canvas, c.layout);
-    // Under the input, pulled left as far as needed to stay on screen
-    // (12px matches the picker's max-width gutter).
-    const r = input.getBoundingClientRect();
-    const maxLeft = window.innerWidth - picker.offsetWidth - 12;
-    picker.style.left = `${Math.max(12, Math.min(r.left, maxLeft))}px`;
-    picker.style.top = `${r.bottom + 8}px`;
+    placeUnder(picker, input);
+  }
+
+  /** Ask before deleting a space, in a popup under its tab: the chat goes
+   *  with it. Escape, a click anywhere else, or a catalog re-render cancels. */
+  private _confirmDeleteSpace(spaceId: string, label: string, anchor: HTMLElement): void {
+    this.closeTabPopup?.();
+    const box = document.createElement("div");
+    box.className = "layout-picker space-delete";
+    box.setAttribute("role", "alertdialog");
+    box.setAttribute("aria-label", t.deleteSpaceTitle(label));
+    const msg = document.createElement("div");
+    msg.textContent = t.deleteSpaceConfirm(label);
+    const actions = document.createElement("div");
+    actions.className = "space-delete-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ghost-btn";
+    cancel.textContent = t.cancel;
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "space-delete-confirm";
+    confirm.textContent = t.deleteSpaceBtn;
+    actions.append(cancel, confirm);
+    box.append(msg, actions);
+
+    const outside = (e: PointerEvent) => {
+      if (!box.contains(e.target as Node)) close();
+    };
+    const close = () => {
+      this.closeTabPopup = null;
+      document.removeEventListener("pointerdown", outside, true);
+      box.remove();
+    };
+    cancel.addEventListener("click", close);
+    confirm.addEventListener("click", () => {
+      close();
+      this.callbacks.onDeleteSpace(spaceId);
+    });
+    box.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      close();
+      anchor.focus();
+    });
+    document.addEventListener("pointerdown", outside, true);
+    this.closeTabPopup = close;
+
+    document.body.appendChild(box);
+    placeUnder(box, anchor);
+    cancel.focus();
   }
 
   // -------------------------------------------------------------------------

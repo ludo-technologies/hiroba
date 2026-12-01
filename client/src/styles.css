@@ -1635,6 +1635,72 @@ a.hud-pill {
   margin-right: 5px;
 }
 
+/* A space we may delete: its "×" sits inside the pill's right end. */
+.tabs .tab.has-delete {
+  padding-right: 30px;
+}
+
+.tab-delete {
+  position: relative;
+  flex: 0 0 auto;
+  /* Back over the row gap (7px) and into the tab's right padding. */
+  margin: 0 6px 0 -33px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-mute);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tab-delete:hover,
+.tab-delete:focus-visible {
+  color: var(--danger);
+  background: var(--accent-soft);
+}
+
+/* "Delete this space?" under the tab; positioned by ui.ts like the layout picker. */
+.space-delete {
+  width: 260px;
+  padding: 14px;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.space-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.space-delete .ghost-btn {
+  font-size: 12.5px;
+  padding: 6px 14px;
+}
+
+.space-delete-confirm {
+  border: none;
+  background: var(--danger);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.space-delete-confirm:hover {
+  filter: brightness(1.08);
+}
+
 .tab-add {
   font-size: 16px;
   line-height: 1;

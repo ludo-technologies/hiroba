@@ -70,6 +70,8 @@ export interface SpaceDescriptor {
   locked?: boolean;
   /** We own it: we walk in without knocking, and may lock and unlock it. */
   mine?: boolean;
+  /** We may delete it (once empty): it is ours, or we are an admin. */
+  removable?: boolean;
 }
 
 /** An axis-aligned rectangle in world units (top-left origin). */
@@ -183,6 +185,12 @@ export interface SetSpaceLockMsg {
   t: "set_space_lock";
   spaceId: string;
   locked: boolean;
+}
+
+/** Delete an empty team space, and its chat with it. */
+export interface DeleteSpaceMsg {
+  t: "delete_space";
+  spaceId: string;
 }
 
 /** Let in (`admit`) or turn away the member `id` knocking on a locked space. */
@@ -329,6 +337,7 @@ export type ClientMsg =
   | EnterSpaceMsg
   | CreateSpaceMsg
   | SetSpaceLockMsg
+  | DeleteSpaceMsg
   | KnockAnswerMsg
   | KnockCancelMsg
   | JoinAskMsg
@@ -592,6 +601,7 @@ export interface ErrorMsg {
     | "space_limit"
     | "space_exists"
     | "space_locked"
+    | "space_occupied"
     | "unknown_space"
     | "forbidden"
     | "org_name"
