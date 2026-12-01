@@ -16,6 +16,8 @@ from v1 are **reused**, now scoped to whichever space a client is currently in.
 - Every message is a JSON object with a `"t"` field (string) discriminating the
   message type. Unknown message types MUST be ignored (forward-compat).
 - The server also serves `GET /health` → `200 OK` body `ok` for liveness checks.
+- Chat attachments travel over HTTP on the same host, never the WebSocket:
+  see [Attachments](#attachments-http).
 
 ## Two scopes of state
 
@@ -267,10 +269,14 @@ server broadcasts the new name via `org` to the org; anyone but an admin gets
 
 ### `post_note` — post a message to the current space's chat
 ```json
-{ "t": "post_note", "text": "Back at 15:00" }
+{ "t": "post_note", "text": "Back at 15:00", "files": ["991ea4e8221535b2df84cd495dd72beb"] }
 ```
 Every space has one chat. The server flattens `text` to one line, trims it and
-cuts it at 500 characters; nothing left is `error` code `note_empty`. A chat
+cuts it at 500 characters. `files` (optional) attaches uploads by the ids
+`POST /files` returned, in this order: up to `attachments.maxPerNote`, each a
+pending upload of this org named once, else `error` code `note_files` and
+nothing is posted. A message needs text or a file: neither is `error` code
+`note_empty`. A chat
 keeps its newest 200 messages — posting past that takes the oldest down, and
 that is the only expiry. One post per member per second, else `note_rate`. On
 success the chat is sent to everyone in the space via `notes` (sender
@@ -548,7 +554,8 @@ Broadcast to the whole org. Clients replace their catalog.
 ```json
 { "t": "notes", "spaceId": "lobby", "canReact": true, "notes": [
   { "id": 12, "authorName": "Aoi", "authorColor": "#7ac77a", "text": "Back at 15:00", "ts": 1789651200, "mine": true, "removable": true,
-    "reactions": [ { "emoji": "👍", "count": 2, "mine": true } ] }
+    "reactions": [ { "emoji": "👍", "count": 2, "mine": true } ],
+    "files": [ { "id": "991ea4e8221535b2df84cd495dd72beb", "name": "plan.png", "mime": "image/png", "size": 48213 } ] }
 ] }
 ```
 Always the whole chat, oldest first; clients replace theirs. Sent to a client
@@ -560,8 +567,21 @@ an admin) — the author's `sub` never crosses the wire. `reactions` lists each
 emoji someone reacted with, in the order `react` lists them, with how many
 and whether the recipient is among them (`mine`); whose they are never
 crosses the wire either. `canReact` says whether the recipient may `react`
-(they have a `sub`). Servers from before reactions send neither field. A client MUST ignore a `notes` whose `spaceId` is not its current
+(they have a `sub`). Servers from before reactions send neither field.
+`files` lists what is attached (absent when nothing is): each is fetched from
+`GET /files/{id}`, `name` and `mime` are what the uploader said, `size` is in
+bytes. A message with files may have an empty `text`. A client MUST ignore a `notes` whose `spaceId` is not its current
 space, and a client that never receives one shows no chat.
+
+### `attachments` — this server takes chat attachments
+```json
+{ "t": "attachments", "maxBytes": 10485760, "maxPerNote": 4 }
+```
+Sent once, right after `welcome`, by a server that stores files
+(`HIROBA_FILES`). `maxBytes` is the largest file `POST /files` takes and
+`maxPerNote` the most `post_note.files` may name. A client that never receives
+one MUST NOT offer attaching; messages may still carry `files` from when the
+server did.
 
 ### `presence` — org roster upsert (a member joined or changed)
 ```json
@@ -750,9 +770,49 @@ was answered, withdrawn, timed out, or the asker left. Dismiss it.
 ```
 Codes: `auth_failed`, `org_suspended`, `space_full`, `space_limit`,
 `space_exists`, `space_locked`, `space_occupied`, `unknown_space`, `forbidden`, `org_name`, `note_empty`, `note_rate`,
-`reaction_rate`. On
+`note_files`, `reaction_rate`. On
 `auth_failed` or `org_suspended`, the server
 closes the socket after sending this frame.
+
+---
+
+## Attachments (HTTP)
+
+Files attached to chat messages are uploaded and fetched over HTTP on the
+WebSocket's host (`ws://host/ws` → `http://host/files`). A server without
+`HIROBA_FILES` answers both with `404`.
+
+### `POST /files?name=<file name>` — upload
+The file is the request body, its type the `Content-Type` header, and
+`Authorization: Bearer <token>` the same token `hello` carries (none in guest
+mode). The upload belongs to the token's org.
+
+```json
+{ "id": "991ea4e8221535b2df84cd495dd72beb", "name": "plan.png", "mime": "image/png", "size": 48213 }
+```
+`name` comes back without path separators or control characters, cut at 120
+characters; `mime` lowercased and without parameters, or
+`application/octet-stream` when it is not a media type. An upload waits 10
+minutes for a `post_note` to attach it and is deleted otherwise.
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Empty body, or no `name`. |
+| `401`  | The token was refused. |
+| `413`  | Larger than `attachments.maxBytes`. |
+| `429`  | The org has 32 uploads waiting to be attached. |
+| `507`  | The org's files would pass its quota (`HIROBA_FILES_ORG_MB`). |
+
+### `GET /files/{id}` — download
+No token: the id is 128 random bits and is only ever sent to members who can
+read the message it is attached to. `image/png`, `image/jpeg`, `image/gif` and
+`image/webp` are served with their type and `Content-Disposition: inline`;
+everything else as `application/octet-stream` with `attachment`, so a browser
+saves it rather than running it. Responses never change for an id and may be
+cached. `404` once the file is gone.
+
+A file lives as long as its message: deleting the message (`remove_note`, the
+200-message cap, `delete_space`) deletes the file.
 
 ---
 

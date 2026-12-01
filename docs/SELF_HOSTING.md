@@ -32,6 +32,9 @@ default):
   SQLite path so orgs, space catalogs and the notes pinned to each space's
   board survive restarts (see [§4](#4-configuration)). Live
   presence (online status, positions) is always ephemeral.
+- **Chat attachments** — set `HIROBA_FILES` to a directory and members can
+  attach files and images to chat messages (see
+  [Chat attachments](#chat-attachments)). Off by default.
 
 Org invites, billing, and admin roles are part of the managed hosted edition and
 are not included in this repository.
@@ -161,11 +164,44 @@ sudo systemctl enable --now hiroba
 | `HIROBA_ORG`      | `ludo`         | The guest-mode org (tenant) id. With JWT/OIDC auth every token names its own org. |
 | `HIROBA_ORG_NAME` | `Ludo`         | The guest-mode org's display name, shown atop the roster. |
 | `HIROBA_DB`       | *(unset → in-memory)* | Path to a SQLite file persisting orgs, space catalogs and chat messages across restarts (created on first boot). Unset keeps the fully DB-less profile; spaces created and messages posted at runtime are then lost on restart. The container image presets `/data/hiroba.db`. |
-| `HIROBA_CORS_ALLOW_ORIGINS` | *(unset → any)* | Comma-separated CORS origin allow-list for the HTTP endpoints (`/ice`, `/health`). See below. |
+| `HIROBA_FILES`    | *(unset → no attachments)* | Directory for files attached to chat messages. See [Chat attachments](#chat-attachments). |
+| `HIROBA_FILES_ORG_MB` | `1024`     | Most disk one org's attachments may use, in MB. |
+| `HIROBA_CORS_ALLOW_ORIGINS` | *(unset → any)* | Comma-separated CORS origin allow-list for the HTTP endpoints (`/ice`, `/files`, `/health`). See below. |
 | `RUST_LOG`        | `info`         | Log verbosity (`error`/`warn`/`info`/…).      |
 
 Auth and TURN add a few more (all optional, default off) — see [§6](#6-authentication-optional)
 and [§5](#configuring-ice--turn-servers-on-the-client).
+
+### Chat attachments
+
+With `HIROBA_FILES=/data/files` (any directory; it is created), the chat's
+attach button appears in the clients and the server keeps what members attach
+there — up to 10 MB a file, four files a message. With Docker, put it on the
+volume:
+
+```bash
+docker run -d --name hiroba --restart unless-stopped \
+  -p 8787:8787 -v hiroba-data:/data \
+  -e HIROBA_FILES=/data/files \
+  ghcr.io/ludo-technologies/hiroba-server:latest
+```
+
+- **Lifetime.** A file is deleted with its message: when someone deletes the
+  message, when it scrolls past the 200 a chat keeps, or when its space is
+  deleted. Without `HIROBA_DB` messages do not survive a restart, and neither
+  do their files.
+- **Disk.** One org's files stop at `HIROBA_FILES_ORG_MB` (1024 MB unless you
+  set it); uploads past that are refused until messages are deleted. Size the
+  disk for it: on the same disk as `HIROBA_DB`, a full disk stops the server.
+- **Access.** Uploading needs what entering the office needs (a valid token,
+  or nothing in guest mode). Downloading needs only the file's link, which is
+  unguessable and shown only in the chat it was posted to — so on a guest-mode
+  server open to the internet, anyone who can enter can also upload.
+- **Reverse proxies.** Uploads are `POST /files` on the server's port; raise
+  the proxy's request body limit to at least 10 MB (nginx:
+  `client_max_body_size 10m;`).
+- **Backups.** The directory holds one file per attachment, named by its id.
+  Back it up together with the database: the names and types are in there.
 
 ### CORS
 

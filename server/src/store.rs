@@ -23,7 +23,7 @@ use std::sync::Mutex;
 use rusqlite::{params, Connection};
 
 use crate::protocol::{
-    meeting_room_for, Reaction, SpaceDescriptor, SpaceKind, TeamLayout, SPACE_CAPACITY,
+    meeting_room_for, FileInfo, Reaction, SpaceDescriptor, SpaceKind, TeamLayout, SPACE_CAPACITY,
 };
 use crate::state::DEFAULT_COLOR;
 
@@ -43,6 +43,9 @@ pub struct Note {
     /// Who reacted with what, oldest first: `(reaction, reactor's sub)`, each
     /// pair at most once.
     pub reactions: Vec<(Reaction, String)>,
+    /// What is attached, in the author's order. The bytes are in
+    /// [`crate::files::Files`]; this is what says they exist.
+    pub files: Vec<FileInfo>,
 }
 
 /// Everything needed to rebuild one org's in-memory state at startup.
@@ -123,6 +126,18 @@ impl Store {
                emoji   TEXT NOT NULL,
                sub     TEXT NOT NULL,
                PRIMARY KEY (org_id, note_id, emoji, sub),
+               FOREIGN KEY (org_id, note_id) REFERENCES notes(org_id, id) ON DELETE CASCADE
+             );
+             -- So do its attachments (the rows; the bytes are on disk).
+             CREATE TABLE IF NOT EXISTS note_files (
+               org_id  TEXT NOT NULL,
+               note_id INTEGER NOT NULL,
+               ord     INTEGER NOT NULL,
+               file_id TEXT NOT NULL,
+               name    TEXT NOT NULL,
+               mime    TEXT NOT NULL,
+               size    INTEGER NOT NULL,
+               PRIMARY KEY (org_id, note_id, ord),
                FOREIGN KEY (org_id, note_id) REFERENCES notes(org_id, id) ON DELETE CASCADE
              );",
         )
@@ -209,6 +224,12 @@ impl Store {
                  WHERE org_id = ?1 AND note_id = ?2 ORDER BY rowid",
             )
             .expect("prepare reactions");
+        let mut files_stmt = conn
+            .prepare(
+                "SELECT file_id, name, mime, size FROM note_files
+                 WHERE org_id = ?1 AND note_id = ?2 ORDER BY ord",
+            )
+            .expect("prepare files");
 
         let orgs: Vec<(String, String, u64)> = orgs_stmt
             .query_map([], |row| {
@@ -267,6 +288,7 @@ impl Store {
                                 text: row.get(5)?,
                                 ts: row.get::<_, i64>(6)? as u64,
                                 reactions: Vec::new(),
+                                files: Vec::new(),
                             },
                         ))
                     })
@@ -286,6 +308,18 @@ impl Store {
                             (reaction, sub)
                         })
                         .collect();
+                    note.files = files_stmt
+                        .query_map(params![org_id, note.id as i64], |row| {
+                            Ok(FileInfo {
+                                id: row.get(0)?,
+                                name: row.get(1)?,
+                                mime: row.get(2)?,
+                                size: row.get::<_, i64>(3)? as u64,
+                            })
+                        })
+                        .expect("query files")
+                        .collect::<Result<_, _>>()
+                        .expect("read file row");
                 }
                 OrgCatalog {
                     org_id,
@@ -384,7 +418,7 @@ impl Store {
     pub fn delete_space(&self, org_id: &str, space_id: &str) {
         let mut conn = self.conn.lock().expect("db lock");
         let tx = conn.transaction().expect("begin space delete");
-        // Reactions go with their notes (ON DELETE CASCADE).
+        // Reactions and attachments go with their notes (ON DELETE CASCADE).
         tx.execute(
             "DELETE FROM notes WHERE org_id = ?1 AND space_id = ?2",
             params![org_id, space_id],
@@ -433,6 +467,22 @@ impl Store {
                 ],
             )
             .expect("insert note");
+            for (ord, file) in note.files.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO note_files (org_id, note_id, ord, file_id, name, mime, size)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        org_id,
+                        note.id as i64,
+                        ord as i64,
+                        file.id,
+                        file.name,
+                        file.mime,
+                        file.size as i64,
+                    ],
+                )
+                .expect("insert note file");
+            }
         }
         tx.commit().expect("commit note change");
     }
@@ -575,6 +625,7 @@ mod tests {
             text: "hi".into(),
             ts: 1,
             reactions: Vec::new(),
+            files: Vec::new(),
         };
         store.apply_note_change("acme", &[], Some(("team1", &note(1))));
         store.apply_note_change("acme", &[], Some(("team2", &note(2))));
@@ -661,6 +712,7 @@ mod tests {
             text: text.to_string(),
             ts: 1_700_000_000,
             reactions: Vec::new(),
+            files: Vec::new(),
         }
     }
 
@@ -728,6 +780,32 @@ mod tests {
             )
             .unwrap();
         assert_eq!(orphans, 0);
+    }
+
+    #[test]
+    fn attachments_round_trip_in_order_and_go_with_their_note() {
+        let store = Store::open_in_memory();
+        store.upsert_org("acme", "Acme");
+        store.insert_space("acme", &SpaceDescriptor::lobby(), 0, 1);
+        let file = |id: &str| FileInfo {
+            id: id.to_string(),
+            name: format!("{id}.png"),
+            mime: "image/png".to_string(),
+            size: 3,
+        };
+        let mut with_files = note(1, "");
+        with_files.files = vec![file("b"), file("a")];
+        store.apply_note_change("acme", &[], Some(("lobby", &with_files)));
+        assert_eq!(store.load_all().remove(0).notes[0].1, with_files);
+
+        store.apply_note_change("acme", &[1], None);
+        let rows: i64 = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM note_files", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
     }
 
     #[test]

@@ -440,6 +440,7 @@ dependencies = [
  "axum",
  "base64",
  "futures-util",
+ "getrandom 0.3.4",
  "hiroba-common",
  "hmac",
  "jsonwebtoken",

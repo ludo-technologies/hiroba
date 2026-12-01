@@ -290,6 +290,18 @@ pub struct ReactionInfo {
     pub mine: bool,
 }
 
+/// A file attached to a chat message. `id` is what `GET /files/{id}` serves:
+/// unguessable, so knowing it is the right to read the file.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileInfo {
+    pub id: String,
+    pub name: String,
+    /// What the uploader's `Content-Type` said it is.
+    pub mime: String,
+    /// Bytes.
+    pub size: u64,
+}
+
 /// One message in a space's chat, as seen by one recipient. The author's
 /// `sub` never goes on the wire: `mine` says whether it is the recipient's,
 /// and `removable` whether they may delete it (author or admin).
@@ -309,6 +321,9 @@ pub struct NoteInfo {
     pub removable: bool,
     /// In [`Reaction::ALL`] order; an emoji nobody chose is left out.
     pub reactions: Vec<ReactionInfo>,
+    /// What is attached, in the order the author gave.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileInfo>,
 }
 
 /// Roster (org-scoped) member descriptor — the sidebar view. Has `spaceId` +
@@ -450,8 +465,14 @@ pub enum ClientMsg {
     /// End a page link, cancel an outgoing ring, or decline an incoming offer.
     PageEnd { to: String },
 
-    /// Post a message to the current space's chat.
-    PostNote { text: String },
+    /// Post a message to the current space's chat, with the uploads
+    /// (`POST /files` ids) to attach to it.
+    PostNote {
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        files: Vec<String>,
+    },
 
     /// Delete a message from the current space's chat (author or admin only).
     RemoveNote { id: u64 },
@@ -632,6 +653,15 @@ pub enum ServerMsg {
         /// The recipient may react: they have a `sub` to hold a reaction.
         #[serde(rename = "canReact")]
         can_react: bool,
+    },
+
+    /// This server takes attachments (`HIROBA_FILES`), within these limits.
+    /// Sent once, right after `welcome`.
+    Attachments {
+        #[serde(rename = "maxBytes")]
+        max_bytes: u64,
+        #[serde(rename = "maxPerNote")]
+        max_per_note: usize,
     },
 
     /// Echo of a client `ping`.

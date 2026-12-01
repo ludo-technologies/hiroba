@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 hiroba-common = { path = "../common" }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync", "fs"] }
 axum = { version = "0.8", features = ["ws"] }
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 serde = { version = "1", features = ["derive"] }
@@ -33,6 +33,8 @@ base64 = "0.22"
 # Optional persistence (§7.5): org registry + space catalogs survive restarts
 # when HIROBA_DB is set. Bundled, like hiroba-auth — no system library needed.
 rusqlite = { version = "0.32", features = ["bundled"] }
+# Attachment ids (`HIROBA_FILES`): unguessable, straight from the OS.
+getrandom = "0.3"
 
 [profile.release]
 opt-level = "z"

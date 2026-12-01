@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 use crate::auth::Role;
 use crate::outbox::Outbox;
 use crate::protocol::{
-    NoteInfo, OrgInfo, PeerInfo, PeerPos, Reaction, ReactionInfo, Rect, RosterMember, ServerMsg,
+    FileInfo, NoteInfo, OrgInfo, PeerInfo, PeerPos, Reaction, ReactionInfo, Rect, RosterMember, ServerMsg,
     SpaceDescriptor, SpaceKind, Status, TeamLayout,
 };
 use crate::proximity;
@@ -159,6 +159,14 @@ fn sanitize_note(text: &str) -> Option<String> {
     let text: String = line.trim().chars().take(MAX_NOTE_CHARS).collect();
     let text = text.trim_end();
     (!text.is_empty()).then(|| text.to_string())
+}
+
+/// The ids of every file `notes` carry.
+fn file_ids(notes: &[Note]) -> Vec<String> {
+    notes
+        .iter()
+        .flat_map(|n| n.files.iter().map(|f| f.id.clone()))
+        .collect()
 }
 
 /// Did `member` write `note`? A note without a `sub` has no author to match.
@@ -732,6 +740,7 @@ impl OrgInner {
                         })
                     })
                     .collect(),
+                files: n.files.clone(),
             })
             .collect();
         ServerMsg::Notes {
@@ -839,7 +848,7 @@ pub enum DeleteSpaceError {
 /// Why a `post_note` / `remove_note` / `react` was refused.
 #[derive(Debug, PartialEq)]
 pub enum NoteError {
-    /// Nothing left of the text after sanitising.
+    /// Nothing left of the text after sanitising, and nothing attached.
     Empty,
     /// Posted again within [`NOTE_COOLDOWN`].
     RateLimited,
@@ -1531,8 +1540,13 @@ impl Org {
 
     /// Delete the empty team space `space_id` for member `id` — its owner or
     /// an admin — with its chat, and broadcast the updated catalog. Anyone
-    /// knocking on it is turned away.
-    pub async fn delete_space(&self, id: &str, space_id: &str) -> Result<(), DeleteSpaceError> {
+    /// knocking on it is turned away. Returns the ids of the files its chat
+    /// carried, for the caller to delete.
+    pub async fn delete_space(
+        &self,
+        id: &str,
+        space_id: &str,
+    ) -> Result<Vec<String>, DeleteSpaceError> {
         let mut guard = self.inner.lock().await;
         let (Some(member), Some(space)) = (guard.members.get(id), guard.spaces.get(space_id))
         else {
@@ -1561,11 +1575,11 @@ impl Org {
                 reason: "declined".to_string(),
             });
         }
-        guard.spaces.remove(space_id);
+        let space = guard.spaces.remove(space_id).unwrap();
         guard.space_order.retain(|s| s != space_id);
         guard.links.remove(space_id);
         guard.broadcast_catalog();
-        Ok(())
+        Ok(file_ids(&space.notes))
     }
 
     // -----------------------------------------------------------------------
@@ -1580,12 +1594,21 @@ impl Org {
         }
     }
 
-    /// Post a message to the chat of `id`'s current space and broadcast it.
-    /// Past [`MAX_NOTES_PER_BOARD`] the oldest comes down.
-    pub async fn post_note(&self, id: &str, text: &str) -> Result<(), NoteError> {
+    /// Post a message, with `files` attached, to the chat of `id`'s current
+    /// space and broadcast it. The text may be empty when something is
+    /// attached. Past [`MAX_NOTES_PER_BOARD`] the oldest comes down. Returns
+    /// the ids of the files that no message carries any more, for the caller
+    /// to delete.
+    pub async fn post_note(
+        &self,
+        id: &str,
+        text: &str,
+        files: Vec<FileInfo>,
+    ) -> Result<Vec<String>, NoteError> {
         let mut guard = self.inner.lock().await;
         let Some(member) = guard.members.get(id) else {
-            return Ok(()); // already gone
+            // Already gone: nothing is posted, so nothing carries the files.
+            return Ok(files.into_iter().map(|f| f.id).collect());
         };
         if member
             .last_note_at
@@ -1593,7 +1616,10 @@ impl Org {
         {
             return Err(NoteError::RateLimited);
         }
-        let text = sanitize_note(text).ok_or(NoteError::Empty)?;
+        let text = sanitize_note(text).unwrap_or_default();
+        if text.is_empty() && files.is_empty() {
+            return Err(NoteError::Empty);
+        }
         let space_id = member.space_id.clone();
         let note = Note {
             id: guard.next_note_id,
@@ -1606,11 +1632,13 @@ impl Org {
                 .expect("clock after 1970")
                 .as_secs(),
             reactions: Vec::new(),
+            files,
         };
 
         let board = &guard.spaces[&space_id].notes;
         let overflow = (board.len() + 1).saturating_sub(MAX_NOTES_PER_BOARD);
         let removed: Vec<u64> = board.iter().map(|n| n.id).take(overflow).collect();
+        let dropped = file_ids(&board[..overflow]);
 
         // Write-through before the in-memory change, as in `create_space`.
         if let Some(s) = &self.store {
@@ -1622,16 +1650,17 @@ impl Org {
         board.push(note);
         guard.members.get_mut(id).unwrap().last_note_at = Some(Instant::now());
         guard.broadcast_notes(&space_id);
-        Ok(())
+        Ok(dropped)
     }
 
     /// Take note `note_id` off the board of `id`'s current space. A note that
     /// is already gone is not an error: the requester's view was stale, so
-    /// they get the board again.
-    pub async fn remove_note(&self, id: &str, note_id: u64) -> Result<(), NoteError> {
+    /// they get the board again. Returns the ids of the files it carried, for
+    /// the caller to delete.
+    pub async fn remove_note(&self, id: &str, note_id: u64) -> Result<Vec<String>, NoteError> {
         let mut guard = self.inner.lock().await;
         let Some(member) = guard.members.get(id) else {
-            return Ok(()); // already gone
+            return Ok(Vec::new()); // already gone
         };
         let space_id = member.space_id.clone();
         let Some(note) = guard.spaces[&space_id]
@@ -1640,11 +1669,12 @@ impl Org {
             .find(|n| n.id == note_id)
         else {
             member.tx.send(guard.notes_msg_for(member));
-            return Ok(());
+            return Ok(Vec::new());
         };
         if !can_remove(member, note) {
             return Err(NoteError::Forbidden);
         }
+        let dropped = file_ids(std::slice::from_ref(note));
         if let Some(s) = &self.store {
             s.apply_note_change(&self.id, &[note_id], None);
         }
@@ -1655,7 +1685,7 @@ impl Org {
             .notes
             .retain(|n| n.id != note_id);
         guard.broadcast_notes(&space_id);
-        Ok(())
+        Ok(dropped)
     }
 
     /// Toggle `id`'s `reaction` on note `note_id` in their current space. A
@@ -2415,7 +2445,7 @@ mod tests {
             .get_mut(&conn.id)
             .unwrap()
             .last_note_at = None;
-        org.post_note(&conn.id, text).await.unwrap();
+        org.post_note(&conn.id, text, Vec::new()).await.unwrap();
     }
 
     /// Hold `a` and `b` linked in `space`, as the proximity engine would.
@@ -2583,11 +2613,11 @@ mod tests {
             org.remove_note(&other.id, id).await,
             Err(NoteError::Forbidden)
         );
-        assert_eq!(org.remove_note(&admin.id, id).await, Ok(()));
+        assert_eq!(org.remove_note(&admin.id, id).await, Ok(Vec::new()));
         assert!(other.board().is_empty());
 
         // Already gone: not an error, the requester is resynced.
-        assert_eq!(org.remove_note(&author.id, id).await, Ok(()));
+        assert_eq!(org.remove_note(&author.id, id).await, Ok(Vec::new()));
         assert!(author.board().is_empty());
     }
 
@@ -2608,12 +2638,72 @@ mod tests {
     async fn posts_are_rate_limited_and_empty_ones_refused() {
         let org = Org::new("o", "O", None);
         let a = connect(&org, "A", Some("a"), Role::Member).await;
-        assert_eq!(org.post_note(&a.id, "   ").await, Err(NoteError::Empty));
-        assert_eq!(org.post_note(&a.id, "one").await, Ok(()));
         assert_eq!(
-            org.post_note(&a.id, "two").await,
+            org.post_note(&a.id, "   ", Vec::new()).await,
+            Err(NoteError::Empty)
+        );
+        assert_eq!(org.post_note(&a.id, "one", Vec::new()).await, Ok(Vec::new()));
+        assert_eq!(
+            org.post_note(&a.id, "two", Vec::new()).await,
             Err(NoteError::RateLimited)
         );
+    }
+
+    fn file(id: &str) -> FileInfo {
+        FileInfo {
+            id: id.to_string(),
+            name: format!("{id}.png"),
+            mime: "image/png".to_string(),
+            size: 3,
+        }
+    }
+
+    /// Post with `files` as if the member's cooldown had already passed.
+    async fn attach(org: &Org, conn: &Conn, text: &str, files: &[&str]) -> Vec<String> {
+        org.inner
+            .lock()
+            .await
+            .members
+            .get_mut(&conn.id)
+            .unwrap()
+            .last_note_at = None;
+        let files = files.iter().map(|id| file(id)).collect();
+        org.post_note(&conn.id, text, files).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_message_carries_its_files_and_gives_them_up_when_it_goes() {
+        let org = Org::new("o", "O", None);
+        let mut a = connect(&org, "A", Some("a"), Role::Member).await;
+
+        // Nothing but a file is still a message.
+        assert!(attach(&org, &a, "  ", &["f1", "f2"]).await.is_empty());
+        let note = a.board().remove(0);
+        assert_eq!(note.text, "");
+        assert_eq!(note.files, [file("f1"), file("f2")]);
+
+        assert_eq!(org.remove_note(&a.id, note.id).await, Ok(vec!["f1".into(), "f2".into()]));
+
+        // The message the cap takes down gives up its files too.
+        attach(&org, &a, "oldest", &["f3"]).await;
+        for _ in 1..MAX_NOTES_PER_BOARD {
+            assert!(attach(&org, &a, "filler", &[]).await.is_empty());
+        }
+        assert_eq!(attach(&org, &a, "one too many", &[]).await, ["f3"]);
+    }
+
+    #[tokio::test]
+    async fn a_refused_post_keeps_nothing() {
+        let org = Org::new("o", "O", None);
+        let a = connect(&org, "A", Some("a"), Role::Member).await;
+        attach(&org, &a, "one", &[]).await;
+        assert_eq!(
+            org.post_note(&a.id, "two", vec![file("f1")]).await,
+            Err(NoteError::RateLimited)
+        );
+        // From someone who has left, the files come straight back.
+        org.leave(&a.id).await;
+        assert_eq!(org.post_note(&a.id, "x", vec![file("f1")]).await, Ok(vec!["f1".into()]));
     }
 
     /// React as if the member's cooldown had already passed.
@@ -3090,19 +3180,23 @@ mod tests {
 
         // Not while somebody is inside.
         org.enter_space(&owner.id, &room).await;
-        org.post_note(&owner.id, "hi").await.unwrap();
+        org.post_note(&owner.id, "hi", vec![file("f1")]).await.unwrap();
         assert_eq!(org.delete_space(&owner.id, &room).await, Err(Occupied));
         org.enter_space(&owner.id, "lobby").await;
 
         // A knock on it is turned away as it goes.
         org.enter_space(&other.id, &room).await;
         other.drain();
-        assert_eq!(org.delete_space(&owner.id, &room).await, Ok(()));
+        assert_eq!(
+            org.delete_space(&owner.id, &room).await,
+            Ok(vec!["f1".to_string()]),
+            "its chat's files are the caller's to delete"
+        );
         assert_eq!(removable(&mut other, &room), None);
         assert!(org.inner.lock().await.knocks.is_empty());
 
         // An admin deletes a space that is not theirs; the seeded one has no owner.
-        assert_eq!(org.delete_space(&admin.id, "dev").await, Ok(()));
+        assert_eq!(org.delete_space(&admin.id, "dev").await, Ok(Vec::new()));
 
         // Gone from the store too, chat included, and the next one appends.
         create(&org, &owner, "Next", false).await;

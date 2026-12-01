@@ -11,15 +11,23 @@
 ///      - GET /health → "ok"
 ///      - GET /ice    → ICE/TURN config (STUN + short-lived TURN credentials)
 ///      - GET /ws     → WebSocket upgrade
+///      - POST /files, GET /files/{id} → chat attachments (with HIROBA_FILES)
 ///   5. Bind on HIROBA_ADDR (default 0.0.0.0:8787) and serve until Ctrl-C / SIGTERM.
 use std::env;
 use std::sync::Arc;
 
 use axum::{
-    extract::{State, WebSocketUpgrade},
-    http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, Query, State, WebSocketUpgrade},
+    http::{
+        header::{
+            AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_SECURITY_POLICY,
+            CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
+        },
+        HeaderMap, StatusCode,
+    },
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use hiroba_common::cors_from_env;
@@ -29,6 +37,7 @@ mod allowance;
 mod auth;
 mod beacon;
 mod billing;
+mod files;
 mod ice;
 mod outbox;
 mod protocol;
@@ -42,6 +51,7 @@ use allowance::Allowances;
 use auth::Auth;
 use beacon::GuestBeacon;
 use billing::BillingGate;
+use files::{Files, PutError};
 use ice::IceIssuer;
 use registry::OrgRegistry;
 
@@ -62,6 +72,9 @@ struct AppState {
     billing: Option<Arc<BillingGate>>,
     /// Guest-exit reporter, or `None` when unconfigured (self-host).
     beacon: Option<Arc<GuestBeacon>>,
+    /// Chat attachments, or `None` when the server takes none (no
+    /// `HIROBA_FILES`).
+    files: Option<Arc<Files>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -145,8 +158,102 @@ async fn ws_handler(
                 state.auth,
                 state.billing,
                 state.beacon,
+                state.files,
             )
         })
+}
+
+#[derive(serde::Deserialize)]
+struct UploadQuery {
+    name: String,
+}
+
+/// Upload an attachment: POST /files?name=<file name>, the file as the body,
+/// its type in `Content-Type` → `{ id, name, mime, size }`. Anyone the server
+/// would let into an org may upload to it; the upload then waits a few
+/// minutes for a `post_note` to attach it.
+async fn upload_handler(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<UploadQuery>,
+    body: Bytes,
+) -> Response {
+    let Some(files) = &state.files else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let identity = match state.auth.resolve(bearer_token(&headers)).await {
+        Ok(identity) => identity,
+        Err(err) => {
+            debug!(reason = %err, "upload rejected");
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+    };
+    if body.is_empty() {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mime = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    match files.put(&identity.org_id, &query.name, mime, &body).await {
+        Ok(info) => Json(info).into_response(),
+        Err(PutError::TooManyPending) => StatusCode::TOO_MANY_REQUESTS.into_response(),
+        Err(PutError::OrgFull) => {
+            warn!(org = %identity.org_id, "attachment quota reached");
+            StatusCode::INSUFFICIENT_STORAGE.into_response()
+        }
+        Err(PutError::Io(err)) => {
+            error!(error = %err, "could not store an attachment");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Download an attachment: GET /files/{id}. No token: the id is unguessable
+/// and reaches only those who can read the message it is on. Raster images
+/// are served to be shown; everything else, whatever it says it is, as a
+/// download that a browser will not run.
+async fn download_handler(State(state): State<AppState>, Path(id): Path<String>) -> Response {
+    let Some(files) = &state.files else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some((info, bytes)) = files.read(&id).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let (mime, disposition) = if files::is_inline_image(&info.mime) {
+        (info.mime.as_str(), "inline")
+    } else {
+        ("application/octet-stream", "attachment")
+    };
+    (
+        [
+            (CONTENT_TYPE, mime.to_string()),
+            (
+                CONTENT_DISPOSITION,
+                format!("{disposition}; filename*=UTF-8''{}", percent_encode(&info.name)),
+            ),
+            (X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            (CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox".to_string()),
+            // An id never means another file.
+            (CACHE_CONTROL, "private, max-age=31536000, immutable".to_string()),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+/// `value` as an RFC 5987 `filename*` value: everything but unreserved
+/// characters percent-encoded.
+fn percent_encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 /// The caller's address, where the edge reports it. Fly terminates TLS at the
@@ -197,14 +304,25 @@ async fn main() {
     // ── Persistence (§7.5) ─────────────────────────────────────────────────
     // HIROBA_DB=<path> persists the org registry + space catalogs (SQLite).
     // Unset → DB-less profile: everything in memory, exactly as before.
-    let registry = match env::var("HIROBA_DB") {
+    // HIROBA_FILES=<dir> keeps chat attachments there. Unset → none taken.
+    // What the loaded messages carry is kept; anything else there is from
+    // messages that are gone.
+    let (registry, files) = match env::var("HIROBA_DB") {
         Ok(path) => {
             let store = Arc::new(store::Store::open(std::path::Path::new(&path)));
             let catalogs = store.load_all();
             info!(path = %path, orgs = catalogs.len(), "persistence enabled");
-            OrgRegistry::with_store(store, catalogs)
+            let attached: Vec<_> = catalogs
+                .iter()
+                .flat_map(|c| c.notes.iter().map(move |(_, note)| (c, note)))
+                .flat_map(|(c, note)| note.files.iter().map(|f| (c.org_id.clone(), f.clone())))
+                .collect();
+            (
+                OrgRegistry::with_store(store, catalogs),
+                Files::from_env(attached),
+            )
         }
-        Err(_) => OrgRegistry::new(),
+        Err(_) => (OrgRegistry::new(), Files::from_env([])),
     };
 
     // Guest mode is the single-tenant path: pre-seed its org so an operator's
@@ -228,6 +346,7 @@ async fn main() {
         turn = ice.has_turn(),
         billing = billing.is_some(),
         guest_beacon = beacon.is_some(),
+        files = files.is_some(),
         "auth + ICE configured"
     );
 
@@ -244,6 +363,11 @@ async fn main() {
         .route("/health", get(health))
         .route("/ice", get(ice_handler))
         .route("/ws", get(ws_handler))
+        .route(
+            "/files",
+            post(upload_handler).layer(DefaultBodyLimit::max(files::MAX_FILE_BYTES)),
+        )
+        .route("/files/{id}", get(download_handler))
         .layer(cors)
         .with_state(AppState {
             registry,
@@ -259,6 +383,7 @@ async fn main() {
             )),
             billing,
             beacon,
+            files,
         });
 
     // ── Bind address ─────────────────────────────────────────────────────

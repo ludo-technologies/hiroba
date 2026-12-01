@@ -29,6 +29,7 @@ use tracing::{debug, info, warn};
 use crate::allowance::Allowance;
 use crate::auth::{Auth, Role};
 use crate::beacon::GuestBeacon;
+use crate::files::{Files, MAX_FILES_PER_NOTE, MAX_FILE_BYTES};
 use crate::outbox::Outbox;
 use crate::protocol::{ClientMsg, PeerPos, ServerMsg};
 use crate::proximity;
@@ -79,6 +80,7 @@ pub async fn handle_ws(
     auth: Arc<Auth>,
     billing: Option<Arc<crate::billing::BillingGate>>,
     beacon: Option<Arc<GuestBeacon>>,
+    files: Option<Arc<Files>>,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
 
@@ -217,6 +219,15 @@ pub async fn handle_ws(
         }
     });
 
+    if files.is_some() {
+        let _ = tx
+            .send(ServerMsg::Attachments {
+                max_bytes: MAX_FILE_BYTES as u64,
+                max_per_note: MAX_FILES_PER_NOTE,
+            })
+            .await;
+    }
+
     // The lobby's chat. Its own message rather than part of
     // `welcome`, so it always follows the space view it belongs to.
     org.send_notes(&peer_id).await;
@@ -314,7 +325,10 @@ pub async fn handle_ws(
                     }
                     Ok(ClientMsg::DeleteSpace { space_id }) => {
                         let err = match org.delete_space(&pid, &space_id).await {
-                            Ok(()) => None,
+                            Ok(dropped) => {
+                                delete_files(&files, &dropped).await;
+                                None
+                            }
                             Err(DeleteSpaceError::Unknown) => {
                                 Some(("unknown_space", format!("No such space: {space_id}")))
                             }
@@ -364,16 +378,44 @@ pub async fn handle_ws(
                                 .await;
                         }
                     }
-                    Ok(ClientMsg::PostNote { text }) => {
-                        if let Err(e) = org.post_note(&pid, &text).await {
-                            let _ = tx.send(note_error(e)).await;
+                    Ok(ClientMsg::PostNote { text, files: ids }) => {
+                        // The uploads become the message's before it is
+                        // posted, so no two messages ever carry one file.
+                        let attached = if ids.is_empty() {
+                            Some(Vec::new())
+                        } else {
+                            files
+                                .as_ref()
+                                .filter(|_| ids.len() <= MAX_FILES_PER_NOTE)
+                                .and_then(|f| f.claim(org.id(), &ids))
+                        };
+                        let Some(attached) = attached else {
+                            let _ = tx
+                                .send(ServerMsg::Error {
+                                    code: "note_files".to_string(),
+                                    message: format!(
+                                        "A message takes up to {MAX_FILES_PER_NOTE} files, each uploaded in the last few minutes."
+                                    ),
+                                })
+                                .await;
+                            continue;
+                        };
+                        match org.post_note(&pid, &text, attached).await {
+                            Ok(dropped) => delete_files(&files, &dropped).await,
+                            Err(e) => {
+                                if let Some(f) = &files {
+                                    f.unclaim(&ids);
+                                }
+                                let _ = tx.send(note_error(e)).await;
+                            }
                         }
                     }
-                    Ok(ClientMsg::RemoveNote { id }) => {
-                        if let Err(e) = org.remove_note(&pid, id).await {
+                    Ok(ClientMsg::RemoveNote { id }) => match org.remove_note(&pid, id).await {
+                        Ok(dropped) => delete_files(&files, &dropped).await,
+                        Err(e) => {
                             let _ = tx.send(note_error(e)).await;
                         }
-                    }
+                    },
                     Ok(ClientMsg::React { id, emoji }) => {
                         if let Err(e) = org.react(&pid, id, emoji).await {
                             let _ = tx.send(note_error(e)).await;
@@ -460,6 +502,14 @@ async fn until(at: Option<SystemTime>) {
             tokio::time::sleep(left).await;
         }
         None => std::future::pending().await,
+    }
+}
+
+/// Delete the files of messages that are gone. Without a file store they
+/// were never ours to keep: the messages are from when the server had one.
+async fn delete_files(files: &Option<Arc<Files>>, ids: &[String]) {
+    if let Some(f) = files {
+        f.remove(ids).await;
     }
 }
 
