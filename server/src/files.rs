@@ -28,6 +28,9 @@ pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 /// Most files on one message.
 pub const MAX_FILES_PER_NOTE: usize = 4;
 
+/// How often lapsed uploads are deleted.
+const SWEEP_EVERY: Duration = Duration::from_secs(60);
+
 /// How long an upload waits to be attached.
 const PENDING_TTL: Duration = Duration::from_secs(10 * 60);
 
@@ -59,6 +62,13 @@ struct Entry {
     pending_since: Option<Instant>,
 }
 
+impl Entry {
+    /// Nobody attached it in time: it is as good as deleted.
+    fn lapsed(&self) -> bool {
+        self.pending_since.is_some_and(|at| at.elapsed() >= PENDING_TTL)
+    }
+}
+
 pub struct Files {
     dir: PathBuf,
     org_quota: u64,
@@ -76,9 +86,17 @@ impl Files {
                 .unwrap_or_else(|_| panic!("HIROBA_FILES_ORG_MB is not a number: {raw:?}")),
             Err(_) => DEFAULT_ORG_MB,
         };
-        let files = Self::open(dir, org_mb * 1024 * 1024, attached);
+        let files = Arc::new(Self::open(dir, org_mb * 1024 * 1024, attached));
         info!(dir = %files.dir.display(), org_mb, "attachments enabled");
-        Some(Arc::new(files))
+        let sweeper = files.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(SWEEP_EVERY);
+            loop {
+                tick.tick().await;
+                sweeper.sweep().await;
+            }
+        });
+        Some(files)
     }
 
     /// Open `dir` (creating it) and delete the uploads in it that `attached`
@@ -128,7 +146,7 @@ impl Files {
         mime: &str,
         bytes: &[u8],
     ) -> Result<FileInfo, PutError> {
-        self.remove(&self.lapsed()).await;
+        self.sweep().await;
         let info = FileInfo {
             id: new_id(),
             name: sanitize_name(name),
@@ -173,7 +191,7 @@ impl Files {
         let pending = ids.iter().all(|id| {
             entries
                 .get(id)
-                .is_some_and(|e| e.org_id == org_id && e.pending_since.is_some())
+                .is_some_and(|e| e.org_id == org_id && e.pending_since.is_some() && !e.lapsed())
         });
         if !distinct || !pending {
             return None;
@@ -220,7 +238,11 @@ impl Files {
     pub async fn read(&self, id: &str) -> Option<(FileInfo, Vec<u8>)> {
         // Looked up before the disk is touched: an id we never issued is
         // never made into a path.
-        let info = self.entries.lock().expect("files lock").get(id)?.info.clone();
+        let info = {
+            let entries = self.entries.lock().expect("files lock");
+            let entry = entries.get(id).filter(|e| !e.lapsed())?;
+            entry.info.clone()
+        };
         match tokio::fs::read(self.dir.join(id)).await {
             Ok(bytes) => Some((info, bytes)),
             Err(e) => {
@@ -230,15 +252,17 @@ impl Files {
         }
     }
 
-    /// Uploads nobody attached in time.
-    fn lapsed(&self) -> Vec<String> {
-        self.entries
+    /// Delete the uploads nobody attached in time.
+    async fn sweep(&self) {
+        let lapsed: Vec<String> = self
+            .entries
             .lock()
             .expect("files lock")
             .iter()
-            .filter(|(_, e)| e.pending_since.is_some_and(|at| at.elapsed() >= PENDING_TTL))
+            .filter(|(_, e)| e.lapsed())
             .map(|(id, _)| id.clone())
-            .collect()
+            .collect();
+        self.remove(&lapsed).await;
     }
 }
 
@@ -364,7 +388,10 @@ mod tests {
             .unwrap()
             .pending_since = Instant::now().checked_sub(PENDING_TTL);
 
-        files.put("acme", "new", "", b"x").await.unwrap();
+        // Gone for everyone at once, and from the disk at the next sweep.
+        assert_eq!(files.read(&old.id).await, None);
+        assert_eq!(files.claim("acme", &ids(std::slice::from_ref(&old))), None);
+        files.sweep().await;
         assert!(!dir.join(&old.id).exists());
     }
 
