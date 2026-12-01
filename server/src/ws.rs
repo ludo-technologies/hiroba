@@ -472,7 +472,7 @@ pub async fn handle_ws(
 
     // ── Phase 5: cleanup ──────────────────────────────────────────────────
     let left = org.leave(&peer_id).await;
-    info!(peer_id = %peer_id, "member left");
+    info!(peer_id = %peer_id, org = %org.id(), "member left");
     writer_handle.abort();
 
     // A browser guest's exit is the one moment that knows what their visit
