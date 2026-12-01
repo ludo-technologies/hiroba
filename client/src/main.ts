@@ -2888,9 +2888,14 @@ function filesUrl(): string {
 async function handlePostNote(text: string, files: File[]): Promise<boolean> {
   const s = session;
   if (!s) return false;
+  // The server posts to the space we are in when `post_note` arrives, so a
+  // message whose uploads outlast our stay here is not sent at all.
+  const spaceId = s.spaceId;
+  const moved = () => session !== s || s.spaceId !== spaceId;
   const ids: string[] = [];
   if (files.length > 0) {
     const token = await renewToken(s);
+    if (moved()) return false;
     for (const file of files) {
       const headers: Record<string, string> = {
         "content-type": file.type || "application/octet-stream",
@@ -2908,7 +2913,7 @@ async function handlePostNote(text: string, files: File[]): Promise<boolean> {
       } catch {
         // The network; `status` stays 0.
       }
-      if (session !== s) return false;
+      if (moved()) return false;
       if (status !== 200) {
         ui.showToast(status === 507 ? t.chatFilesFull : t.chatUploadFailed, "error");
         return false;
