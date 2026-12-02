@@ -43,7 +43,8 @@ are not included in this repository.
 Your server's job is light-weight control traffic only, so resource use stays tiny
 even with everyone connected all day.
 
-Each user runs the **desktop client** themselves and points it at your server URL.
+Each user runs the **desktop client** themselves and points it at your server URL
+(see [Connect the app](#connect-the-app)).
 
 ## 2. Get the server
 
@@ -93,7 +94,7 @@ docker run -d --name hiroba --restart unless-stopped \
 Inside the image `HIROBA_DB` is preset to `/data/hiroba.db`, so the volume
 keeps orgs, spaces and chat across restarts and upgrades; without one the file
 lives in the container and goes away with it. Point clients at
-`ws://YOUR_HOST:8787/ws`. To upgrade, `docker pull` the image, `docker rm -f
+`ws://YOUR_HOST:8787/ws` ([Connect the app](#connect-the-app)). To upgrade, `docker pull` the image, `docker rm -f
 hiroba`, and run the same command again.
 
 ### Docker Compose with automatic TLS (internet-facing)
@@ -112,7 +113,7 @@ $EDITOR .env          # HIROBA_DOMAIN, HIROBA_ORG, HIROBA_ORG_NAME
 docker compose up -d
 ```
 
-Clients connect to `wss://<HIROBA_DOMAIN>/ws`. Any variable from [§4](#4-configuration)
+Clients connect to `wss://<HIROBA_DOMAIN>/ws` ([Connect the app](#connect-the-app)). Any variable from [§4](#4-configuration)
 to [§6](#6-authentication-optional) added to `.env` reaches the server. Upgrade with
 `docker compose pull && docker compose up -d`.
 
@@ -131,6 +132,19 @@ Verify it's up:
 ```bash
 curl http://YOUR_HOST:8787/health      # -> ok
 ```
+
+### Connect the app
+
+The server URL goes into the app's **Server settings**, not into any field on
+the sign-in screen itself:
+
+1. Open the app and click the **gear** at the top right of the sign-in screen.
+2. Put your URL in **Server** (`ws://YOUR_HOST:8787/ws`, or `wss://…/ws` behind
+   TLS) and close the dialog.
+3. Type a display name and press **Enter Hiroba**.
+
+Skip the sign-in buttons: they sign in to the hosted service, and a guest-mode
+server asks for no account. The app remembers the URL.
 
 ### Run as a systemd service (Linux)
 
@@ -227,7 +241,7 @@ Two things to know before turning this on:
 ### Pointing distribution builds at your servers (client)
 
 When you build the app for your users, your server URLs are baked in at build
-time so nobody has to open *Advanced* on first run. Both variables are
+time so nobody has to open *Server settings* on first run. Both variables are
 **required** — the build fails without them (loopback defaults exist only under
 `vite dev`, never in a distributed bundle):
 
@@ -238,7 +252,7 @@ VITE_HIROBA_AUTH_SERVER="https://auth.hiroba.example" \
 npm run tauri build
 ```
 
-A user's own *Advanced* override (saved in the app) still wins over the baked-in
+A user's own *Server settings* override (saved in the app) still wins over the baked-in
 default.
 
 <a id="auto-update"></a>

@@ -111,7 +111,7 @@ cd server && cargo run
 cd client && npm install && npm run tauri:dev
 ```
 
-In the join screen, point the client at `ws://127.0.0.1:8787/ws`. Open a second
+On the sign-in screen, click the gear at the top right (Server settings) and set **Server** to `ws://127.0.0.1:8787/ws`. Open a second
 client to see two avatars; walk them together to hear spatial voice fade in.
 You start muted — click the mic button to go live. Move with **WASD / arrow
 keys**, switch spaces with the **tabs**, and page a teammate with **Call** in
