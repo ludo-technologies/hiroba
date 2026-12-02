@@ -1727,6 +1727,13 @@ export class UIManager {
         elOrgSetupName.focus();
         return;
       }
+      // A self-hoster holding `ws://host/ws` finds this the only text field on
+      // screen; creating a hosted org by that name helps nobody.
+      if (/^wss?:\/\//i.test(name)) {
+        this.showError(t.errOrgNameIsServerUrl);
+        this.showServerSettings(elJoinServer);
+        return;
+      }
       elJoinError.setAttribute("hidden", "");
       this.callbacks.onCreateOrg(name);
     };
