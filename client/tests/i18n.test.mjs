@@ -65,7 +65,7 @@ test("setLocale persists the choice under hiroba_locale", () => {
   });
 });
 
-test("setLocale reaches Spanish, French and Portuguese and rejects unknown locales", () => {
+test("setLocale reaches Spanish, French, Portuguese and German and rejects unknown locales", () => {
   withLocalStorage({}, () => {
     const start = locale;
     setLocale("es");
@@ -74,8 +74,10 @@ test("setLocale reaches Spanish, French and Portuguese and rejects unknown local
     assert.equal(t.fieldLanguage, "Langue");
     assert.equal(setLocale("pt"), true);
     assert.equal(t.spaceLobby, "Saguão");
-    assert.equal(setLocale("de"), false);
-    assert.equal(locale, "pt");
+    assert.equal(setLocale("de"), true);
+    assert.equal(t.fieldLanguage, "Sprache");
+    assert.equal(setLocale("it"), false);
+    assert.equal(locale, "de");
     setLocale(start);
   });
 });
@@ -89,7 +91,9 @@ test("a fresh boot picks the locale from navigator.language's primary subtag", a
       ["pt-BR", "pt"],
       ["pt-PT", "pt"],
       ["ja-JP", "ja"],
-      ["de-DE", "en"],
+      ["de-DE", "de"],
+      ["de-AT", "de"],
+      ["it-IT", "en"],
     ]) {
       Object.defineProperty(globalThis, "navigator", {
         value: { language },

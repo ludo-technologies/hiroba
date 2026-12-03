@@ -1,9 +1,9 @@
 /**
- * i18n.ts — UI strings for Hiroba, in English, Japanese, Spanish, French and Brazilian Portuguese.
+ * i18n.ts — UI strings for Hiroba, in English, Japanese, Spanish, French, Brazilian Portuguese and German.
  *
  * Locale resolution (first match wins):
  *   1. `localStorage` key `hiroba_locale` (user choice from the in-app switcher)
- *   2. `navigator.language`'s primary subtag (ja / es / fr / pt → that language,
+ *   2. `navigator.language`'s primary subtag (ja / es / fr / pt / de → that language,
  *      anything else → English)
  *
  * The whole UI speaks ONE language. `setLocale()` updates the live catalog,
@@ -16,7 +16,7 @@
  * Parameterized messages are functions so word order can differ per language.
  */
 
-const LOCALES = ["en", "ja", "es", "fr", "pt"] as const;
+const LOCALES = ["en", "ja", "es", "fr", "pt", "de"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 export function isLocale(v: unknown): v is Locale {
@@ -2163,7 +2163,436 @@ const PT: typeof EN = {
   callDropped: "A chamada terminou porque a conexão caiu.",
 };
 
-const CATALOGS: Record<Locale, typeof EN> = { en: EN, ja: JA, es: ES, fr: FR, pt: PT };
+const DE: typeof EN = {
+  // Join card
+  signInGoogle: "Mit Google anmelden",
+  signInMicrosoft: "Mit Microsoft anmelden",
+  signInGithub: "Mit GitHub anmelden",
+  signOutAccount: "Von Hiroba abmelden",
+  newOrgAction: "+ Neue Organisation",
+  orgSetupAnotherDesc:
+    "Gib der neuen Organisation einen Namen. Du bleibst Mitglied deiner bisherigen und kannst jederzeit wechseln.",
+  waitingBrowser: "Warte auf den Browser…",
+  restoringSession: "Sitzung wird wiederhergestellt…",
+
+  // E-mail one-time code sign-in
+  authOr: "oder",
+  fieldEmail: "E-Mail-Adresse",
+  emailPlaceholder: "du@beispiel.de",
+  sendCode: "Code per E-Mail senden",
+  sendingCode: "Wird gesendet…",
+  fieldCode: "Anmeldecode",
+  codeSentTo: (email: string) => `Gib den 6-stelligen Code ein, den wir an ${email} gesendet haben.`,
+  verifyCode: "Anmelden",
+  verifyingCode: "Anmeldung läuft…",
+  resendCode: "Neuen Code senden",
+  changeEmail: "Andere Adresse verwenden",
+  fieldName: "Anzeigename",
+  namePlaceholder: "Dein Name",
+  fieldAvatar: "Avatar",
+  fieldColor: "Deine Farbe",
+  // Swatch names — the palette's hex codes are meaningless when read aloud.
+  colorClay: "Ton",
+  colorAmber: "Bernstein",
+  colorCoral: "Koralle",
+  colorSage: "Salbei",
+  colorSky: "Himmelblau",
+  colorLilac: "Flieder",
+  colorTeal: "Petrol",
+  colorSlate: "Schiefer",
+  colorCustom: "Eigene Farbe",
+  serverSettings: "Servereinstellungen",
+  fieldServer: "Server",
+  fieldToken: "Zugriffstoken (optional)",
+  tokenPlaceholder: "Leer lassen für eine Gastsitzung",
+  fieldAuthServer: "Auth-Server",
+  enter: "Hiroba betreten",
+
+  // Org setup (first sign-in by someone who belongs to no org)
+  orgSetupTitle: "Gib deiner Organisation einen Namen",
+  orgSetupDesc:
+    "Fast geschafft. Gib deiner Organisation einen Namen. Wen du einlädst, tritt ihr bei.",
+  fieldOrgName: "Name der Organisation",
+  orgNamePlaceholder: "z. B. Acme GmbH",
+  createOrg: "Organisation erstellen",
+  creatingOrg: "Wird erstellt…",
+  backToLogin: "Zurück zur Anmeldung",
+  orgSetupInvitedHint:
+    "In eine bestehende Organisation eingeladen? Öffne deinen Einladungslink im Browser und melde dich dort an. Dieser Bildschirm schließt sich von selbst, sobald du beigetreten bist.",
+  orgSetupColleaguesTitle: "Zu deinem Team stoßen",
+  orgSetupColleaguesDesc:
+    "Personen mit einer Adresse deiner Domain haben bereits eine Organisation. Bitte den Admin, dich hinzuzufügen.",
+  colleagueOrgMembers: (n: number) => (n === 1 ? "1 Mitglied" : `${n} Mitglieder`),
+  askToJoin: "Beitritt anfragen",
+  askedToJoin: "Angefragt. Die Einladung kommt per E-Mail.",
+  errAskToJoin: "Die Anfrage konnte nicht gesendet werden. Bitte versuch es noch einmal.",
+
+  // Invite step (right after the org is founded) + invite-by-e-mail
+  inviteSetupTitle: "Lade dein Team ein",
+  inviteSetupDesc: (org: string) =>
+    `Ein Büro lebt von den Menschen darin. Trag ein paar Adressen ein, und wir senden ihnen einen Link zum Beitritt zu ${org}.`,
+  inviteSetupDescNoEmail: (org: string) =>
+    `Ein Büro lebt von den Menschen darin. Kopiere einen Einladungslink und teile ihn mit den Leuten, mit denen du in ${org} sein wirst.`,
+  fieldInviteEmails: "E-Mail-Adressen",
+  inviteEmailsPlaceholder: "aoi@example.com, ren@example.com",
+  sendInvites: "Einladungen per E-Mail senden",
+  sendingInvites: "Wird gesendet…",
+  invitesSentTo: (list: string) => `Einladungen gesendet an ${list}.`,
+  invitesFailedFor: (list: string) => `Senden an ${list} fehlgeschlagen.`,
+  copyInviteLinkInstead: "Einladungslink kopieren und selbst teilen",
+  inviteLinkCopied: "Einladungslink kopiert. Teile ihn mit deinem Team.",
+  inviteSetupEnter: "Büro betreten",
+  errInviteEmails: "Gib mindestens eine E-Mail-Adresse ein.",
+  errSendInvites: "Die Einladungen konnten nicht gesendet werden. Bitte versuch es noch einmal.",
+  errInvitesTooMany: "Zuletzt wurden zu viele Einladungen gesendet. Bitte warte eine Weile und versuch es dann noch einmal.",
+  errEmailInvitesUnavailable: "Dieser Server kann keine E-Mails senden. Teile stattdessen einen Einladungslink.",
+
+  // Trial countdown (hosted; the org's subscription is trialing)
+  trialDaysLeft: (n: number) => (n === 1 ? "Testphase: noch 1 Tag" : `Testphase: noch ${n} Tage`),
+  trialEndsToday: "Die Testphase endet heute",
+  trialPillTitle: "Hinterlege eine Zahlungsmethode, um Hiroba nach der Testphase weiter zu nutzen",
+
+  // Admin menu (gear in the sidebar header)
+  adminMenuTitle: "Admin-Einstellungen",
+  inviteMembers: "Mitglieder einladen",
+  manageBillingTitle: "Abrechnung verwalten",
+  invitePanel: "Einladungen",
+  closePanel: "Schließen",
+  inviteRole: "Rolle der eingeladenen Person",
+  roleMember: "Mitglied",
+  roleAdmin: "Admin",
+  inviteHow: "Wie möchtest du einladen?",
+  inviteMethodMail: "Per E-Mail senden",
+  inviteMethodMailDesc: "Hiroba schickt einen Link zum Beitritt per E-Mail",
+  inviteMethodLink: "Link teilen",
+  inviteMethodLinkDesc: "Du fügst ihn selbst in Slack oder einen Chat ein",
+  inviteMailHint:
+    "Gib E-Mail-Adressen ein, und Hiroba sendet jeder einen Link zum Beitritt. Mehrere Adressen mit Kommas trennen.",
+  shareInviteLink: "Einladungslink teilen",
+  inviteLinkHint:
+    "Erstellt einen Link zum Beitritt und kopiert ihn. Füge ihn in Slack oder einen Chat ein. Derselbe Link funktioniert für alle, denen du ihn schickst.",
+  createInviteLink: "Neuen Einladungslink kopieren",
+  creatingInviteLink: "Wird erstellt…",
+  inviteLinkReady: "Link kopiert. Schick ihn deinem Team.",
+  inviteLinkReadyNoClipboard: "Link erstellt. Kopiere ihn und schick ihn deinem Team.",
+  inviteLinkHowTo: "Zum Beitreten den Link öffnen und sich dort anmelden.",
+  createAnotherInviteLink: "Link für eine weitere Person erstellen",
+  inviteNoEmailNotice: "Auf diesem Server ist kein E-Mail-Versand eingerichtet, Einladungen gibt es daher nur als Link.",
+  copy: "Kopieren",
+  copied: "Kopiert!",
+  activeInvites: "Offene Einladungen",
+  noActiveInvites: "Keine offenen Einladungen.",
+  inviteLinkLabel: "Einladungslink",
+  revokeInvite: "Widerrufen",
+  inviteExpiresAt: (date: string) => `gültig bis ${date}`,
+  inviteSentBy: (name: string) => `gesendet von ${name}`,
+  inviteCreatedBy: (name: string) => `erstellt von ${name}`,
+
+  // Errors
+  errName: "Bitte gib einen Anzeigenamen ein.",
+  errServer: "Bitte gib eine Server-URL ein.",
+  errAuthUrl: "Bitte trag die URL des Auth-Servers ein (unter Servereinstellungen).",
+  errConnect: "Keine Verbindung zum Server. Prüfe die URL und versuch es noch einmal.",
+  errAuthFailed: "Der Server hat die Anmeldung abgelehnt. Bitte melde dich an und versuch es noch einmal.",
+  errOrgSuspended: "Diese Organisation ist gesperrt. Bitte einen Admin, die Abrechnung zu aktualisieren.",
+  errSpaceFull: "Dieser Raum ist voll. Versuch einen anderen Raum oder frag einen Admin.",
+  errSpaceLimit: "Diese Organisation hat die maximale Anzahl an Räumen erreicht.",
+  errUnknownSpace: "Diesen Raum gibt es nicht mehr. Tritt erneut bei und wähle einen anderen Raum.",
+  errForbidden: "Dafür fehlt dir die Berechtigung.",
+  errRejoin: "Verbindung zum Server verloren. Bitte tritt erneut bei.",
+  errSessionExpired: "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.",
+  errAuthOffline:
+    "Der Auth-Server war nicht erreichbar, um deine Sitzung zu verlängern. Du bleibst angemeldet. Prüfe deine Verbindung und versuch es noch einmal.",
+  errKeychain:
+    "Deine gespeicherte Anmeldung konnte nicht aus dem Schlüsselbund gelesen werden. Entsperre den Anmelde-Schlüsselbund (oder erlaube Hiroba den Zugriff) und starte neu, oder melde dich erneut an.",
+  errSessionNotSaved:
+    "Angemeldet, aber dieses Gerät konnte die Sitzung nicht im Schlüsselbund speichern. Beim nächsten Start wird erneut gefragt.",
+  errMicDenied: "Mikrofonzugriff verweigert. Prüfe die Berechtigungen von Browser und Betriebssystem.",
+  errMicMissing: "Kein Mikrofon gefunden. Schließ eines an, um zu sprechen.",
+  errSignIn: "Anmeldung fehlgeschlagen. Bitte versuch es noch einmal.",
+  errEmail: "Bitte gib eine gültige E-Mail-Adresse ein.",
+  errSendCode: "Der Code konnte nicht gesendet werden. Prüfe die Adresse und versuch es noch einmal.",
+  errCodeThrottled: (secs: number) => `Bitte warte ${secs} s, bevor du einen neuen Code anforderst.`,
+  errCode: "Der Code ist falsch oder abgelaufen. Fordere einen neuen an.",
+  errOrgName: "Bitte gib einen Namen für die Organisation ein.",
+  errOrgNameIsServerUrl: "Das sieht nach einer Serveradresse aus, nicht nach einem Namen. Trag sie unter Servereinstellungen ein.",
+  errOrgCreate: "Die Organisation konnte nicht erstellt werden. Bitte versuch es noch einmal.",
+  errIssueInvite: "Der Einladungslink konnte nicht erstellt werden. Bitte versuch es noch einmal.",
+  errLoadInvites: "Die Einladungen konnten nicht geladen werden.",
+
+  // Member management (admin)
+  manageMembersTitle: "Mitglieder verwalten",
+  removeMember: "Entfernen",
+  confirmRemoveMember: "Sicher?",
+  errLoadMembers: "Die Mitglieder konnten nicht geladen werden.",
+  errRemoveMember: "Das Mitglied konnte nicht entfernt werden. Bitte versuch es noch einmal.",
+
+  // Rename the organization (admin)
+  renameOrgTitle: "Organisation umbenennen",
+  renameOrgSave: "Speichern",
+  errRenameOrg: "Die Organisation konnte nicht umbenannt werden. Bitte versuch es noch einmal.",
+
+  // Help & feedback (settings panel): a member's message to the Hiroba team
+  supportTitle: "Hilfe & Feedback",
+  supportDesc:
+    "Eine Frage, ein Problem oder ein Wunsch: Eine Zeile genügt. Die Nachricht geht an das Hiroba-Team, und wir antworten per E-Mail.",
+  supportPlaceholder: "Schreib deine Nachricht",
+  supportSend: "Senden",
+  supportSent: "Gesendet. Wir antworten per E-Mail.",
+  errSupportSend: "Deine Nachricht konnte nicht gesendet werden. Bitte versuch es noch einmal.",
+  errSupportThrottled: (secs: number) => `Bitte warte ${secs} s, bevor du eine weitere Nachricht sendest.`,
+  openingBilling: "Abrechnung wird geöffnet…",
+  billingNotEnabled: "Die Abrechnung ist für diese Installation nicht aktiviert.",
+  errBillingPortal: "Das Abrechnungsportal konnte nicht geöffnet werden. Bitte versuch es noch einmal.",
+
+  // Billing lock (join screen; the org's subscription is paused or lapsed)
+  billingLockTrialTitle: "Deine Testphase ist beendet",
+  billingLockInactiveTitle: "Dein Abo ist inaktiv",
+  billingLockAdminTrialDesc:
+    "Starte dein Abo, um Hiroba weiter zu nutzen. Die Zahlungsdaten gibst du auf der sicheren Seite von Stripe ein, und Hiroba läuft innerhalb weniger Minuten automatisch weiter.",
+  billingLockAdminInactiveDesc:
+    "Die letzte Zahlung konnte nicht eingezogen werden. Aktualisiere deine Zahlungsdaten auf der sicheren Seite von Stripe, und Hiroba läuft innerhalb weniger Minuten automatisch weiter.",
+  billingLockMemberDesc: "Bitte den Admin deiner Organisation, das Abo zu aktualisieren.",
+  billingLockSubscribe: "Abo starten",
+  billingLockUpdate: "Zahlungsdaten aktualisieren",
+  billingLockSwitchTitle: "Oder mach in einer anderen Organisation weiter, der du angehörst:",
+
+  // Org switcher (signed-in chip; shown when the user belongs to 2+ orgs)
+  orgSwitchAria: "Organisation wechseln",
+  errOrgSwitch: "Die Organisation konnte nicht gewechselt werden. Bitte versuch es noch einmal.",
+  errSignOut: "Abmelden fehlgeschlagen. Prüfe deine Verbindung und versuch es noch einmal.",
+
+  // Join card (connecting) / reconnect overlay
+  connecting: "Verbindung wird hergestellt…",
+  reconnecting: "Verbindung wird wiederhergestellt…",
+  reconnectAttempt: (n: number, max: number) => `Verbindung wird wiederhergestellt… (Versuch ${n}/${max})`,
+  reconnectOffline: "Warte auf das Netzwerk…",
+  cancel: "Abbrechen",
+
+  // Onboarding / nudge
+  onboardOr: "oder",
+  onboardWalk: "zum Herumlaufen",
+  onboardClick: "— oder klick auf den Boden oder einen Sitzplatz",
+  onboardCallTip: "Anrufen über die Seitenleiste · „Nicht stören“ blockiert unerwartete Anrufe",
+  nudgeText: "Jemand ist in der Nähe. Drück M, um zu sprechen",
+  roomHintText: "Im Besprechungsraum. Draußen hört niemand mit",
+
+  // Auto-update banner
+  updateAvailable: (v: string) => `Hiroba ${v} ist verfügbar`,
+  updateInstall: "Neu starten und aktualisieren",
+  updateDownloading: "Wird aktualisiert…",
+  updateLater: "Später",
+  updateNotes: "Was ist neu",
+  updateNotesTitle: (v: string) => `Neu in Hiroba ${v}`,
+  updateFailed: "Update fehlgeschlagen. Bitte versuch es später noch einmal.",
+
+  // Web sign-in handoff (hiroba://auth/<code>): the invite page's "open in Hiroba"
+  joinedOrg: (org: string) => `Du bist ${org} beigetreten.`,
+  errHandoffExpired: "Dieser Link ist abgelaufen. Melde dich einfach hier an, du bist bereits Mitglied.",
+
+  // Browser guest (web build opened from an invite link)
+  guestJoinHint: "Du trittst über einen Einladungslink als Gast bei. Gib einen Namen ein, und du bist drin.",
+  guestGetApp: "Desktop-App holen",
+  guestInstallApp: "Zum Startbildschirm hinzufügen",
+  guestBecomeMember: "Mitglied werden und die App holen",
+  errGuestInvite: "Dieser Einladungslink ist abgelaufen oder wurde widerrufen. Bitte dein Team um einen neuen.",
+
+  // HUD
+  muted: "Stumm",
+  live: "Live",
+  micTitleMuted: "Klicken oder M drücken, um zu sprechen (du bist stumm)",
+  micTitleLive: "Klicken oder M drücken, um dich stummzuschalten",
+  chatTitle: "Chat",
+  tabOffice: "Büro",
+  tabMembers: "Mitglieder",
+  viewWhole: "Ganzer Raum",
+  viewZoom: "Vergrößern",
+  ariaViews: "Ansichten",
+  installTitle: "Hiroba zum Startbildschirm hinzufügen",
+  installBody: "Öffne es über ein Symbol, im Vollbild, wie jede andere App.",
+  installAdd: "Hinzufügen",
+  installLater: "Nicht jetzt",
+  chatEmpty: "Noch keine Nachrichten. Sag Hallo!",
+  chatPlaceholder: "Nachricht…",
+  chatSend: "Senden",
+  chatDelete: "Löschen",
+  chatReact: "Reagieren",
+  chatToday: "Heute",
+  chatYesterday: "Gestern",
+  chatNew: "Neu",
+  chatAttach: "Dateien anhängen",
+  chatRemoveFile: "Entfernen",
+  chatFileTooBig: (name: string, max: string) => `${name} ist größer als ${max}.`,
+  chatTooManyFiles: (n: number) => `Höchstens ${n} Dateien pro Nachricht.`,
+  chatUploadFailed: "Die Datei konnte nicht hochgeladen werden. Versuch es noch einmal.",
+  chatFilesFull: "Der Dateispeicher dieses Büros ist voll. Lösche alte Nachrichten mit Anhängen, um Platz zu schaffen.",
+  chatOpenInBrowser: "Im Browser öffnen",
+  leave: "Verlassen",
+  leaveTitle: "Büro verlassen",
+
+  // Settings panel (gear next to the mic button)
+  settingsTitle: "Einstellungen",
+  settingsProfile: "Profil",
+  settingsAudio: "Audio & Kamera",
+  settingsAccount: "Konto",
+  accountGuest: "Du bist ohne Anmeldung beigetreten.",
+  fieldMicrophone: "Mikrofon",
+  fieldSpeaker: "Lautsprecher",
+  fieldLanguage: "Sprache",
+  autostartOption: "Hiroba öffnen, wenn ich mich an diesem Computer anmelde",
+  autostartEnabled: "Hiroba öffnet sich, wenn du dich an diesem Computer anmeldest. Das lässt sich in den Einstellungen abschalten.",
+  autostartFailed: "Das ließ sich von hier aus nicht ändern. Prüfe die Autostart-Apps in den Systemeinstellungen.",
+  langAriaLabel: "Sprache",
+  micLevelAria: "Eingangspegel des Mikrofons",
+  defaultDevice: "Systemstandard",
+  fieldCameraBackground: "Kamerahintergrund",
+  backgroundNone: "Keiner",
+  backgroundBlur: "Weichzeichnen",
+  backgroundImage: "Bild",
+  backgroundChoose: "Bild auswählen…",
+
+  // Sidebar / roster — status is a mutually exclusive 3-way choice
+  // (Active / Away / DND). Server effective priority remains in_call > dnd > away.
+  active: "Aktiv",
+  activeTitle: "Verfügbar. Wechselt nach 5 Minuten Inaktivität zu Abwesend.",
+  away: "Abwesend",
+  awayTitle:
+    "Abwesend: ein leichtes Signal, dass du gerade nicht da bist. Wird nach 5 Minuten Inaktivität auch automatisch gesetzt; jede Aktivität bringt dich zurück zu Aktiv.",
+  dnd: "Beschäftigt",
+  dndTitle:
+    "Nicht stören: blockiert eingehende Anrufe und Sprache in der Nähe; wer auf dich zugeht, wird nicht verbunden (hat Vorrang vor Abwesend)",
+  dndEnabled: "Nicht stören an. Anrufe und Sprache in der Nähe sind blockiert",
+  dndDisabled: "Nicht stören aus. Anrufe und Sprache in der Nähe funktionieren wieder",
+  idleAwayToast: (min: number) =>
+    `Abwesend nach ${min} Min. Inaktivität. Beweg dich oder klick, um wieder Aktiv zu sein`,
+  youName: (name: string) => `${name} (du)`,
+  callBtn: "Anrufen",
+  callBackBtn: "Zurückrufen",
+  missedDismiss: "Verpassten Anruf ausblenden",
+  missedCall: (time: string, n: number) => (n > 1 ? `Verpasster Anruf ${time} · ${n}×` : `Verpasster Anruf ${time}`),
+  callTitle: (name: string) => `${name} anrufen`,
+  waveTitle: (name: string) => `${name} zuwinken`,
+  waveSent: (name: string) => `Du hast ${name} zugewinkt.`,
+  waveReceived: (name: string) => `${name} hat dir zugewinkt.`,
+  waveBackBtn: "Zurückwinken",
+  rosterEmpty: "Bisher nur du. Dein Team erscheint hier, sobald es beitritt.",
+  statusInCall: "Im Anruf",
+  statusDnd: "Nicht stören",
+  statusAway: "Abwesend",
+  statusOffline: "Offline",
+  ariaMembers: "Mitglieder",
+  ariaStatus: "Dein Status",
+  ariaColor: "Avatarfarbe",
+  avatarTabPreset: "Vorlagen",
+  avatarTabHair: "Haare",
+  avatarTabFace: "Gesicht",
+  avatarTabExtra: "Extras",
+  avatarTabOutfit: "Outfit",
+  avatarStyle: "Stil",
+  avatarHairColor: "Haarfarbe",
+  avatarSkin: "Haut",
+  avatarEyes: "Augen",
+  avatarMouth: "Mund",
+  avatarGlasses: "Brille",
+  avatarFacial: "Bart",
+  avatarAccents: "Akzente",
+  avatarShuffle: "Überrasch mich",
+  avatarUpload: "Profilfoto hochladen",
+  avatarRemove: "Foto entfernen",
+  errAvatar: "Dieses Bild ließ sich nicht verwenden. Versuch eine andere Datei.",
+
+  // Space tabs
+  ariaSpaces: "Räume",
+  createTeam: "Teamraum erstellen",
+  teamName: "Teamname",
+  layoutLabel: "Layout",
+  layoutHint: "↑↓ zum Auswählen · Enter zum Erstellen",
+  layoutNames: { meeting: "Besprechung", desks: "Schreibtische", lounge: "Lounge", cafe: "Café" },
+  teamTitle: (name: string) => `${name} (Team)`,
+  // Built-in space display names (keyed by the server's stable space id).
+  spaceLobby: "Lobby",
+  spaceDev: "Dev",
+
+  // Locked spaces (PROTOCOL.md §"Locked spaces")
+  lockOption: "Abschließen: Andere klopfen an, und du lässt sie herein",
+  spaceLock: "Diesen Raum abschließen",
+  spaceUnlock: "Diesen Raum aufschließen",
+  spaceLocked: "Abgeschlossen. Alle anderen klopfen an, und du lässt sie herein.",
+  spaceUnlocked: "Aufgeschlossen. Jeder kann hereinkommen.",
+  lockedTitle: (name: string) => `${name} (abgeschlossen, zum Eintreten anklopfen)`,
+  knockLetIn: "Hereinlassen",
+  knockWaiting: (space: string) => `Du klopfst bei ${space} an…`,
+  knockIncoming: (name: string, space: string) => `${name} klopft bei ${space} an`,
+  knockDeclined: (space: string) => `Du wurdest nicht in ${space} hereingelassen.`,
+  knockTimeout: (space: string) => `Bei ${space} hat niemand geantwortet.`,
+  knockFull: (space: string) => `${space} war voll, bevor du hereinkamst.`,
+  errSpaceLocked: "Dieser Raum ist abgeschlossen, und es ist niemand da, der dich hereinlassen kann.",
+  deleteSpaceTitle: (name: string) => `${name} löschen`,
+  deleteSpaceConfirm: (name: string) => `${name} löschen? Der Chat wird mitgelöscht.`,
+  deleteSpaceBtn: "Löschen",
+  errSpaceOccupied: "In diesem Raum ist jemand. Nur ein leerer Raum kann gelöscht werden.",
+  joinAskBtn: "Beitreten",
+  joinAskTitle: (name: string) => `Beitritt zum Anruf von ${name} anfragen`,
+  joinWaiting: (name: string) => `Beitritt zum Anruf von ${name} angefragt…`,
+  joinIncoming: (name: string) => `${name} möchte dem Anruf beitreten`,
+  joinDeclined: "Du wurdest nicht in den Anruf gelassen.",
+  joinTimeout: "Im Anruf hat niemand geantwortet.",
+  joinEnded: "Der Anruf ist beendet.",
+
+  // Paging / call banner
+  inCallWith: (name: string) => `Im Anruf mit ${name}`,
+  inCallN: (n: number) => `Im Anruf mit ${n} Personen`,
+  shareScreen: "Bildschirm teilen",
+  shareScreenTitle: "Teile deinen Bildschirm in diesem Anruf",
+  shareScreenRoomTitle: "Teile deinen Bildschirm mit allen in diesem Raum",
+  stopSharing: "Teilen beenden",
+  stopSharingTitle: "Bildschirmfreigabe beenden",
+  closeScreen: "Bildschirmfreigabe schließen",
+  enterFullscreen: "Vollbild",
+  exitFullscreen: "Vollbild beenden",
+  yourScreen: "Dein Bildschirm",
+  sharedScreen: (name: string) => `Bildschirm von ${name}`,
+  errScreenShare: "Die Bildschirmfreigabe konnte nicht gestartet werden. Prüfe die Berechtigungen von Browser und Betriebssystem.",
+  errScreenAudio: "Der Ton dieses Macs konnte nicht aufgenommen werden. Dein Bildschirm wird ohne Ton geteilt.",
+  screenPermTitle: "Bildschirmaufnahme erlauben",
+  screenPermBody:
+    "macOS blockiert das Teilen des ganzen Bildschirms, bis du es erlaubst: Öffne Systemeinstellungen → Datenschutz & Sicherheit → Bildschirm- & Systemaudioaufnahme, aktiviere Hiroba und starte die App neu. macOS übernimmt die Änderung erst nach einem Neustart.",
+  screenPermOpen: "Systemeinstellungen öffnen",
+  screenPermRelaunch: "Hiroba neu starten",
+  viewScreen: "Video anzeigen",
+  viewScreenTitle: "Videobereich wieder anzeigen",
+  cameraOn: "Kamera einschalten",
+  cameraOnTitle: "Schalte deine Kamera in diesem Anruf ein",
+  cameraOnRoomTitle: "Zeig deine Kamera allen in diesem Raum",
+  camerasTitle: "Kameras",
+  cameraOff: "Kamera ausschalten",
+  cameraOffTitle: "Schalte deine Kamera aus",
+  yourCamera: "Deine Kamera",
+  peerCamera: (name: string) => `Kamera von ${name}`,
+  selfViewTitle: "Mit der Hauptansicht tauschen",
+  dockTop: "Kameras nach oben verschieben",
+  dockSide: "Kameras an die Seite verschieben",
+  dockCorner: "Kameras zurück in die Ecke verschieben",
+  errCameraDenied: "Kamerazugriff verweigert. Prüfe die Berechtigungen von Browser und Betriebssystem.",
+  errBackground: "Der Kamerahintergrund konnte nicht angewendet werden.",
+  errBackgroundImage: "Dieses Bild ließ sich nicht verwenden.",
+  hangUp: "Auflegen",
+  pageCancel: "Abbrechen",
+  pageDecline: "Ablehnen",
+  pageAccept: "Annehmen",
+  someone: "Die andere Person",
+  pageCalling: (name: string) => `${name} wird angerufen…`,
+  pageIncoming: (name: string) => `Anruf von ${name}`,
+  pageDnd: (name: string) => `${name} möchte nicht gestört werden.`,
+  pageBusy: (name: string) => `${name} ist bereits in einem Anruf.`,
+  pageOffline: (name: string) => `${name} ist offline.`,
+  pageDeclined: (name: string) => `${name} hat den Anruf abgelehnt.`,
+  pageTimeout: (name: string) => `${name} hat nicht geantwortet.`,
+  pageMissed: (name: string) => `Du hast einen Anruf von ${name} verpasst.`,
+  callDropped: "Der Anruf wurde beendet, weil die Verbindung abgebrochen ist.",
+};
+
+const CATALOGS: Record<Locale, typeof EN> = { en: EN, ja: JA, es: ES, fr: FR, pt: PT, de: DE };
 
 /** The active message catalog. Reassigned by {@link setLocale}. */
 export let t: typeof EN = CATALOGS[locale];

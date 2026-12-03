@@ -31,6 +31,7 @@ const HEADINGS: Record<Locale, string> = {
   es: "Español",
   fr: "Français",
   pt: "Português",
+  de: "Deutsch",
 };
 
 const REQUIRED: readonly Locale[] = ["en", "ja"];
