@@ -59,6 +59,7 @@
     <Resource Language="es" />
     <Resource Language="fr" />
     <Resource Language="pt-BR" />
+    <Resource Language="de" />
   </Resources>
 
   <Applications>
