@@ -86,7 +86,7 @@ const EN = {
 
   // Org setup (first sign-in by someone who belongs to no org)
   orgSetupTitle: "Name your organization",
-  orgSetupDesc: "You're almost in. Give your organization a name — teammates you invite will join it.",
+  orgSetupDesc: "People you invite will join it.",
   fieldOrgName: "Organization name",
   orgNamePlaceholder: "e.g. Acme Inc",
   createOrg: "Create organization",
@@ -511,7 +511,7 @@ const JA: typeof EN = {
 
   // Org setup (first sign-in by someone who belongs to no org)
   orgSetupTitle: "組織に名前をつけましょう",
-  orgSetupDesc: "もう少しです。組織の名前を入力してください。招待した仲間はこの組織に参加します。",
+  orgSetupDesc: "招待した人はここに入ります。",
   fieldOrgName: "組織名",
   orgNamePlaceholder: "例:Acme Inc",
   createOrg: "組織を作成",
@@ -934,7 +934,7 @@ const ES: typeof EN = {
 
   // Org setup (first sign-in by someone who belongs to no org)
   orgSetupTitle: "Ponle nombre a tu organización",
-  orgSetupDesc: "Ya casi está. Ponle nombre a tu organización: las personas que invites se unirán a ella.",
+  orgSetupDesc: "Las personas que invites se unirán a ella.",
   fieldOrgName: "Nombre de la organización",
   orgNamePlaceholder: "p. ej., Acme Inc",
   createOrg: "Crear organización",
@@ -1359,7 +1359,7 @@ const FR: typeof EN = {
 
   // Org setup (first sign-in by someone who belongs to no org)
   orgSetupTitle: "Nommez votre organisation",
-  orgSetupDesc: "Vous y êtes presque. Donnez un nom à votre organisation : les personnes que vous inviterez la rejoindront.",
+  orgSetupDesc: "Les personnes que vous inviterez la rejoindront.",
   fieldOrgName: "Nom de l'organisation",
   orgNamePlaceholder: "ex. : Acme Inc",
   createOrg: "Créer l'organisation",
@@ -1784,7 +1784,7 @@ const PT: typeof EN = {
 
   // Org setup (first sign-in by someone who belongs to no org)
   orgSetupTitle: "Dê um nome à sua organização",
-  orgSetupDesc: "Falta pouco. Dê um nome à sua organização: as pessoas que você convidar vão entrar nela.",
+  orgSetupDesc: "As pessoas que você convidar vão entrar nela.",
   fieldOrgName: "Nome da organização",
   orgNamePlaceholder: "ex.: Acme Ltda.",
   createOrg: "Criar organização",
@@ -2210,8 +2210,7 @@ const DE: typeof EN = {
 
   // Org setup (first sign-in by someone who belongs to no org)
   orgSetupTitle: "Gib deiner Organisation einen Namen",
-  orgSetupDesc:
-    "Fast geschafft. Gib deiner Organisation einen Namen. Wen du einlädst, tritt ihr bei.",
+  orgSetupDesc: "Wen du einlädst, tritt ihr bei.",
   fieldOrgName: "Name der Organisation",
   orgNamePlaceholder: "z. B. Acme GmbH",
   createOrg: "Organisation erstellen",
