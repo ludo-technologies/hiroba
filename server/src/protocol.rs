@@ -552,7 +552,8 @@ pub enum ServerMsg {
     /// A peer left *your current space* (switched away or disconnected).
     SpaceLeft { id: String },
 
-    /// Batched position snapshot for your current space, sent every tick.
+    /// Batched position snapshot for your current space, sent on a tick after
+    /// a position in it changed.
     /// Contains every peer in your space *except* the recipient.
     State { peers: Vec<PeerPos> },
 

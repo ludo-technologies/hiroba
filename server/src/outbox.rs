@@ -49,11 +49,9 @@ impl Outbox {
     }
 
     /// Queue a message that may be lost, unless that would eat into the control
-    /// reserve.
-    pub fn send_lossy(&self, msg: ServerMsg) {
-        if self.tx.capacity() > CONTROL_RESERVE {
-            let _ = self.tx.try_send(msg);
-        }
+    /// reserve. Says whether it was queued.
+    pub fn send_lossy(&self, msg: ServerMsg) -> bool {
+        self.tx.capacity() > CONTROL_RESERVE && self.tx.try_send(msg).is_ok()
     }
 
     /// Have the connection behind this outbox closed.

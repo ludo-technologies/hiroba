@@ -31,7 +31,7 @@ use crate::auth::{Auth, Role};
 use crate::beacon::GuestBeacon;
 use crate::files::{Files, MAX_FILES_PER_NOTE, MAX_FILE_BYTES};
 use crate::outbox::Outbox;
-use crate::protocol::{ClientMsg, PeerPos, ServerMsg};
+use crate::protocol::{ClientMsg, ServerMsg};
 use crate::proximity;
 use crate::registry::OrgRegistry;
 use crate::state::{
@@ -547,7 +547,7 @@ fn note_error(e: NoteError) -> ServerMsg {
 ///
 /// Every tick, for each tenant and each of its non-empty spaces:
 ///   1. Send each member a `state` message with all OTHER members' positions
-///      *in that space*.
+///      *in that space*, if any changed since the last one they were sent.
 ///   2. Compute proximity deltas (with hysteresis, using that space's radii)
 ///      and send `proximity` only to members whose connected set changed.
 ///
@@ -579,23 +579,7 @@ pub fn spawn_tick_loop(registry: OrgRegistry) {
                     links.retain(|space_id, _| live_spaces.contains(space_id.as_str()));
 
                     for tick in ticks {
-                        // --- state broadcast (positions of all others in the space) ---
-                        for member in &tick.members {
-                            let others: Vec<PeerPos> = tick
-                                .members
-                                .iter()
-                                .filter(|o| o.info.id != member.info.id)
-                                .map(|o| PeerPos {
-                                    id: o.info.id.clone(),
-                                    x: o.info.x,
-                                    y: o.info.y,
-                                })
-                                .collect();
-                            if others.is_empty() {
-                                continue; // only one member — skip (protocol §state)
-                            }
-                            member.tx.send_lossy(ServerMsg::State { peers: others });
-                        }
+                        tick.broadcast_state();
 
                         // --- proximity (computed within this space) -------------------
                         let positions: Vec<proximity::PeerPos> = tick

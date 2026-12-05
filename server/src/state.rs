@@ -233,6 +233,9 @@ pub struct Member {
     pub ringing_in: HashSet<String>,
     /// Queue to the per-connection writer task.
     pub tx: Outbox,
+    /// The space's `positions_rev` as of the last `state` queued for this
+    /// member; a tick that finds the two equal owes them nothing.
+    pub state_rev: Arc<AtomicU64>,
 }
 
 impl Member {
@@ -289,6 +292,7 @@ pub struct TickMember {
     /// with a DND side.
     pub dnd: bool,
     pub tx: Outbox,
+    pub state_rev: Arc<AtomicU64>,
 }
 
 /// All the per-space data the tick loop needs, captured under one lock so the
@@ -298,7 +302,38 @@ pub struct SpaceTick {
     pub near_radius: f64,
     pub far_radius: f64,
     pub meeting_room: Option<Rect>,
+    /// Changes whenever a position in the space does (`SpaceState`).
+    pub positions_rev: u64,
     pub members: Vec<TickMember>,
+}
+
+impl SpaceTick {
+    /// Send each member the positions of all the others, unless the last
+    /// `state` they were queued already says the same. A `state` the outbox
+    /// dropped leaves the member owed, so the next tick sends it again: a
+    /// still room costs nothing, and a client that fell behind still ends up
+    /// with where everyone stopped.
+    pub fn broadcast_state(&self) {
+        for member in &self.members {
+            if member.state_rev.load(Ordering::Relaxed) == self.positions_rev {
+                continue;
+            }
+            let others: Vec<PeerPos> = self
+                .members
+                .iter()
+                .filter(|o| o.info.id != member.info.id)
+                .map(|o| PeerPos {
+                    id: o.info.id.clone(),
+                    x: o.info.x,
+                    y: o.info.y,
+                })
+                .collect();
+            // Alone in the space: nothing to send (protocol §state).
+            if others.is_empty() || member.tx.send_lossy(ServerMsg::State { peers: others }) {
+                member.state_rev.store(self.positions_rev, Ordering::Relaxed);
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +350,10 @@ struct SpaceState {
     /// Accounts whose connection dropped while inside, and when — they come
     /// back in without knocking within [`REJOIN_GRACE`].
     dropped: HashMap<String, Instant>,
+    /// The org's `positions_rev` when someone here last moved or arrived.
+    /// Never the same value in two spaces, so a member who changes space is
+    /// owed a `state` there.
+    positions_rev: u64,
 }
 
 impl SpaceState {
@@ -324,6 +363,7 @@ impl SpaceState {
             member_ids: HashSet::new(),
             notes: Vec::new(),
             dropped: HashMap::new(),
+            positions_rev: 0,
         }
     }
 
@@ -395,6 +435,8 @@ pub struct OrgInner {
     knocks: HashMap<String, Knock>,
     /// Pending requests to join a call, by asker id.
     joins: HashMap<String, Join>,
+    /// Counts position changes org-wide; see `SpaceState::positions_rev`.
+    positions_rev: u64,
 }
 
 /// Choose a spawn position for the n-th member in a space. Index 0 lands
@@ -433,6 +475,14 @@ fn spawn_position(space: &SpaceDescriptor, index: u64) -> (f64, f64) {
 const SPAWN_GAP: f64 = 80.0;
 
 impl OrgInner {
+    /// Someone in `space_id` moved or arrived: its members are owed a `state`.
+    fn positions_changed(&mut self, space_id: &str) {
+        self.positions_rev += 1;
+        if let Some(space) = self.spaces.get_mut(space_id) {
+            space.positions_rev = self.positions_rev;
+        }
+    }
+
     /// Whether the proximity engine currently holds `a` and `b` linked in
     /// `space_id`.
     fn linked(&self, space_id: &str, a: &str, b: &str) -> bool {
@@ -672,6 +722,7 @@ impl OrgInner {
         if let Some(sub) = &member.sub {
             space.dropped.remove(sub);
         }
+        self.positions_changed(target);
 
         // Tell the new space + the org.
         let member = &self.members[id];
@@ -919,6 +970,7 @@ impl Org {
                 links: HashMap::new(),
                 knocks: HashMap::new(),
                 joins: HashMap::new(),
+                positions_rev: 0,
             })),
             next_id: Arc::new(AtomicU64::new(1)),
             store,
@@ -970,6 +1022,7 @@ impl Org {
                 links: HashMap::new(),
                 knocks: HashMap::new(),
                 joins: HashMap::new(),
+                positions_rev: 0,
             })),
             next_id: Arc::new(AtomicU64::new(1)),
             store,
@@ -1059,6 +1112,7 @@ impl Org {
             ringing_out: HashSet::new(),
             ringing_in: HashSet::new(),
             tx,
+            state_rev: Arc::default(),
         };
 
         // Snapshots BEFORE inserting so they're "all others".
@@ -1087,6 +1141,7 @@ impl Org {
             .unwrap()
             .member_ids
             .insert(id.clone());
+        guard.positions_changed("lobby");
 
         ServerMsg::Welcome {
             id,
@@ -1198,8 +1253,14 @@ impl Org {
             .and_then(|m| guard.spaces.get(&m.space_id))
             .map(|s| (s.desc.width, s.desc.height));
         if let (Some((w, h)), Some(member)) = (bounds, guard.members.get_mut(id)) {
-            member.x = x.clamp(0.0, w);
-            member.y = y.clamp(0.0, h);
+            let (x, y) = (x.clamp(0.0, w), y.clamp(0.0, h));
+            if (member.x, member.y) == (x, y) {
+                return;
+            }
+            member.x = x;
+            member.y = y;
+            let space_id = member.space_id.clone();
+            guard.positions_changed(&space_id);
         }
     }
 
@@ -2177,6 +2238,7 @@ impl Org {
                     num_id: m.num_id,
                     dnd: m.dnd,
                     tx: m.tx.clone(),
+                    state_rev: m.state_rev.clone(),
                 })
                 .collect();
             ticks.push(SpaceTick {
@@ -2184,6 +2246,7 @@ impl Org {
                 near_radius: space.desc.near_radius,
                 far_radius: space.desc.far_radius,
                 meeting_room: space.desc.meeting_room,
+                positions_rev: space.positions_rev,
                 members,
             });
         }
@@ -2254,6 +2317,73 @@ mod tests {
         }
     }
 
+    /// Join the lobby on a channel of `cap` slots; the member's id and queue.
+    async fn joined(org: &Org, name: &str, cap: usize) -> (String, mpsc::Receiver<ServerMsg>) {
+        let (tx, rx) = mpsc::channel(cap);
+        let welcome = org
+            .join(name.into(), "#ffffff".into(), None, None, Role::Member, tx)
+            .await;
+        let ServerMsg::Welcome { id, .. } = welcome else {
+            panic!("join answers with welcome");
+        };
+        (id, rx)
+    }
+
+    /// Run one tick's `state` phase and count the `state`s it queued on `rx`,
+    /// emptying the queue.
+    async fn states_after_tick(org: &Org, rx: &mut mpsc::Receiver<ServerMsg>) -> usize {
+        org.with_tick(|ticks, _| ticks.iter().for_each(SpaceTick::broadcast_state))
+            .await;
+        let mut states = 0;
+        while let Ok(msg) = rx.try_recv() {
+            if matches!(msg, ServerMsg::State { .. }) {
+                states += 1;
+            }
+        }
+        states
+    }
+
+    #[tokio::test]
+    async fn state_is_sent_only_after_a_position_changes() {
+        let org = Org::new("org", "Org", None);
+        let roomy = crate::outbox::CONTROL_RESERVE + 64;
+        let (a, mut rx_a) = joined(&org, "Aoi", roomy).await;
+        let (_b, _rx_b) = joined(&org, "Ren", roomy).await;
+
+        assert_eq!(states_after_tick(&org, &mut rx_a).await, 1, "an arrival is a change");
+        assert_eq!(states_after_tick(&org, &mut rx_a).await, 0, "a still room is silent");
+
+        org.set_pos(&a, 10.0, 20.0).await;
+        assert_eq!(states_after_tick(&org, &mut rx_a).await, 1);
+        org.set_pos(&a, 10.0, 20.0).await;
+        assert_eq!(states_after_tick(&org, &mut rx_a).await, 0, "the same spot again is no move");
+    }
+
+    #[tokio::test]
+    async fn a_dropped_state_is_sent_again_on_the_next_tick() {
+        use crate::outbox::CONTROL_RESERVE;
+
+        let org = Org::new("org", "Org", None);
+        // One slot above the control reserve: lossy traffic fits only while
+        // the queue is empty.
+        let (_a, mut rx_a) = joined(&org, "Aoi", CONTROL_RESERVE + 1).await;
+        let (_b, _rx_b) = joined(&org, "Ren", 64).await;
+
+        // Ren's arrival is still queued for Aoi, so the tick's state is dropped…
+        org.with_tick(|ticks, _| ticks.iter().for_each(SpaceTick::broadcast_state))
+            .await;
+        let mut queued = Vec::new();
+        while let Ok(msg) = rx_a.try_recv() {
+            queued.push(msg);
+        }
+        assert!(!queued.is_empty());
+        assert!(!queued.iter().any(|m| matches!(m, ServerMsg::State { .. })));
+
+        // …and once Aoi has caught up, the next tick sends it with nobody moving.
+        assert_eq!(states_after_tick(&org, &mut rx_a).await, 1);
+        assert_eq!(states_after_tick(&org, &mut rx_a).await, 0);
+    }
+
     /// An OrgInner with `n` members parked exactly on spawn points 0..n of
     /// the given space, for spawn-collision tests.
     fn org_with_parked_members(desc: &SpaceDescriptor, n: usize) -> OrgInner {
@@ -2288,6 +2418,7 @@ mod tests {
                     ringing_out: HashSet::new(),
                     ringing_in: HashSet::new(),
                     tx: Outbox::from(tx.clone()),
+                    state_rev: Arc::default(),
                 },
             );
             member_ids.insert(id);
@@ -2311,6 +2442,7 @@ mod tests {
             links: HashMap::new(),
             knocks: HashMap::new(),
             joins: HashMap::new(),
+                positions_rev: 0,
         }
     }
 

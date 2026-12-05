@@ -471,7 +471,7 @@ export interface SpaceLeftMsg {
 }
 
 /**
- * Batched position snapshot broadcast every tick (current space).
+ * Batched position snapshot, sent on a tick after a position changed (current space).
  * Contains all peers except the recipient. Only positions are updated here.
  */
 export interface StateMsg {

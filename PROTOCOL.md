@@ -618,12 +618,14 @@ Audio teardown does **not** ride on this message: the server delivers a
 `proximity` disconnect for the departing peer alongside it (see §`proximity` —
 "Isolation guarantee").
 
-### `state` — batched position snapshot for your current space (~tickHz)
+### `state` — batched position snapshot for your current space (at most ~tickHz)
 ```json
 { "t": "state", "peers": [ { "id": "3", "x": 410.0, "y": 225.0 } ] }
 ```
 Contains every peer in your current space **except** the recipient. Positions
-only. A tick with no peers may be skipped.
+only. Sent on a tick only when a position in the space changed since the last
+`state` queued for you (someone moved or arrived), so a still space sends
+none; one the server had to drop is sent again on the next tick.
 
 ### `mute` — a peer in your current space changed mic state
 ```json
@@ -935,7 +937,7 @@ client                         server
   |  ◀──────── notes{...}          |  (the current space's chat)
   |                                |  (broadcast presence to the org)
   |  ── move/mute/signal ────────▶ |  (within current space; signal over live links only)
-  |  ◀── state (every tick) ────── |
+  |  ◀── state (on movement) ───── |
   |  ◀── proximity (on change) ─── |
   |  ◀── space_joined/space_left ─ |  (your space's 2D view)
   |  ◀── presence/presence_left ── |  (org roster updates)
