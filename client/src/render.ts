@@ -57,6 +57,7 @@ import {
   type Peer,
   type Rect,
   type SpaceDescriptor,
+  type Decor,
   type Status,
   type TeamLayout,
 } from "./protocol.js";
@@ -210,7 +211,8 @@ type FloorItem =
   | { kind: "stool"; x: number; y: number; r: number; back?: number }
   /** Upholstered seat; the backrest runs along `back`. */
   | { kind: "couch"; x: number; y: number; w: number; h: number; back: Side }
-  | { kind: "plant"; x: number; y: number; r: number; variant: "bush" | "palm" }
+  /** `festive`: the one that gives its spot to a decoration set's centrepiece. */
+  | { kind: "plant"; x: number; y: number; r: number; variant: "bush" | "palm"; festive?: true }
   /** A walled room: glass partitions on the server's rectangle. */
   | { kind: "room"; x: number; y: number; w: number; h: number }
   /** Props that sit on a surface at height `z` and catch the light. */
@@ -221,7 +223,12 @@ type FloorItem =
   | { kind: "floorLamp"; x: number; y: number }
   | { kind: "machine"; x: number; y: number; w: number; h: number; z: number }
   | { kind: "shelf"; x: number; y: number; w: number; h: number }
-  | { kind: "book"; x: number; y: number; w: number; h: number; color: string; z: number };
+  | { kind: "book"; x: number; y: number; w: number; h: number; color: string; z: number }
+  /** Decorations (see `decorate`): a centrepiece on the floor, a piece on a table. */
+  | { kind: "tree"; x: number; y: number; r: number }
+  | { kind: "balloons"; x: number; y: number }
+  | { kind: "gift"; x: number; y: number; z: number }
+  | { kind: "partyHat"; x: number; y: number; z: number };
 
 /** A sit target in world units. Click-to-sit walks here; tokens near a seat
  *  draw slightly smaller so idle people read as "at a desk / chair". */
@@ -271,6 +278,10 @@ interface FloorPlan {
   seats: Seat[];
   board: BoardGeometry;
   windows: Window[];
+  /** A clear spot on a table, for a decoration set's small piece. */
+  propSpot: { x: number; y: number; z: number };
+  /** The decoration set strung along the far walls, if one is up. */
+  garland: Decor | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -340,6 +351,12 @@ const MATERIALS = {
   latte: "#a97a52",
   boardFace: "#f8f1e4",
   boardFrame: "#8a6540",
+  fir: "#3f7350",
+  firHi: "#5c9169",
+  firLo: "#2b573b",
+  festRed: "#c2473a",
+  festGold: "#e2b24a",
+  festNavy: "#34496b",
 } as const;
 type MaterialKey = keyof typeof MATERIALS;
 /** Every material under the hour's tint, plus the tint itself. */
@@ -488,6 +505,9 @@ export class Renderer {
   /** The current space's furniture, seats, windows (built in `init`). */
   private plan: FloorPlan | null = null;
 
+  /** The decoration set the org has up (see `setDecor`). */
+  private decor: Decor | null = null;
+
   /** Click-to-walk destination marker, in world units (null = none). */
   private walkTarget: { x: number; y: number } | null = null;
 
@@ -625,7 +645,7 @@ export class Renderer {
     this.lastDraw = 0;
     this.follow = true;
     this.peers.clear();
-    this.plan = buildFloor(space);
+    this.plan = buildFloor(space, this.decor);
     this.sortedYaw = NaN;
     this.seatHover = null;
     this.boardNotes = null;
@@ -772,6 +792,17 @@ export class Renderer {
 
   /** Unread chat messages, shown as a badge on the board; null for "this
    *  space has no chat" (the board then is not a place to walk to). */
+  /** The org put a decoration set up, or took it down: redress the room. */
+  setDecor(decor: Decor | null): void {
+    if (decor === this.decor) return;
+    this.decor = decor;
+    if (this.space) {
+      this.plan = buildFloor(this.space, decor);
+      this.sortedYaw = NaN;
+    }
+    this.onWake?.();
+  }
+
   setBoardNotes(count: number | null): void {
     this.boardNotes = count;
     this.onWake?.();
@@ -1082,12 +1113,13 @@ export class Renderer {
   /**
    * The static backdrop at the current viewport — plus `V.slack` either
    * side, for the pan — repainted only when something it depends on
-   * changed: size, fill, inset, space, board count, or the light step. Also
+   * changed: size, fill, inset, space, decorations, board count, or the
+   * light step. Also
    * refreshes the palette the standing pass draws with.
    */
   private _scene(space: SpaceDescriptor, plan: FloorPlan, V: View): HTMLCanvasElement {
     const step = this._lightStep();
-    const key = `${this.canvas.width}x${this.canvas.height}|${this.fill}|${this.inset.top},${this.inset.right}|${space.id}|${this.boardNotes}|${step}|${V.cam.yaw}|${V.cam.pitch}`;
+    const key = `${this.canvas.width}x${this.canvas.height}|${this.fill}|${this.inset.top},${this.inset.right}|${space.id}|${this.decor}|${this.boardNotes}|${step}|${V.cam.yaw}|${V.cam.pitch}`;
     if (this.scene && this.sceneKey === key) return this.scene;
 
     let scene = this.scene;
@@ -1647,11 +1679,29 @@ function fitView(
  *  - team  → the room's `layout` (see `TEAM_FLOORS`); a server from before
  *    layouts sends none, and its team rooms are all meeting rooms.
  */
-function buildFloor(space: SpaceDescriptor): FloorPlan {
+function buildFloor(space: SpaceDescriptor, decor: Decor | null): FloorPlan {
   const plan =
     space.kind === "lobby" ? buildLobbyFloor(space) : TEAM_FLOORS[space.layout ?? "meeting"](space);
+  if (decor) decorate(plan, decor);
   plan.standing = collectStanding(plan.items);
   return plan;
+}
+
+/** Put a decoration set up: its centrepiece where the festive plant stood,
+ *  a small piece on a table, and a string along the far walls. */
+function decorate(plan: FloorPlan, decor: Decor): void {
+  const i = plan.items.findIndex((it) => it.kind === "plant" && it.festive);
+  const plant = plan.items[i];
+  if (plant?.kind !== "plant") throw new Error("floor plan has no festive plant");
+  const { x, y, z } = plan.propSpot;
+  if (decor === "christmas") {
+    plan.items[i] = { kind: "tree", x: plant.x, y: plant.y, r: plant.r };
+    plan.items.push({ kind: "gift", x, y, z });
+  } else {
+    plan.items[i] = { kind: "balloons", x: plant.x, y: plant.y };
+    plan.items.push({ kind: "partyHat", x, y, z });
+  }
+  plan.garland = decor;
 }
 
 /** Surface heights, world units. */
@@ -1738,7 +1788,7 @@ function buildLobbyFloor(space: SpaceDescriptor): FloorPlan {
   for (let i = 0; i < 3; i++) {
     pushDesk(items, seats, (0.1 + i * 0.1) * W, 0.14 * H, 0.085 * W, 0.07 * H, sr, i !== 1);
   }
-  items.push({ kind: "plant", x: 0.07 * W, y: 0.33 * H, r: 0.035 * W, variant: "palm" });
+  items.push({ kind: "plant", x: 0.07 * W, y: 0.33 * H, r: 0.035 * W, variant: "palm", festive: true });
 
   // --- A bookshelf against the left wall, between Focus and Lounge ---
   items.push({ kind: "shelf", x: 0.004 * W, y: 0.43 * H, w: 0.03 * W, h: 0.13 * H });
@@ -1792,7 +1842,9 @@ function buildLobbyFloor(space: SpaceDescriptor): FloorPlan {
     { wall: "left", at: 0.62 * H, w: 0.26 * H },
   ];
 
-  return { items, standing: [], seats, board: boardGeometry(space), windows };
+  // The café counter, between two mugs.
+  const propSpot = { x: 0.755 * W, y: 0.69 * H, z: COUNTER_H };
+  return { items, standing: [], seats, board: boardGeometry(space), windows, propSpot, garland: null };
 }
 
 /**
@@ -1819,14 +1871,26 @@ function teamWindows(space: SpaceDescriptor): Window[] {
   ];
 }
 
+/** A team room's plants. The first is the festive one (see `decorate`). */
 function pushPlants(
   items: FloorItem[],
   space: SpaceDescriptor,
   at: Array<[number, number, "bush" | "palm"]>,
 ): void {
-  for (const [x, y, variant] of at) {
-    items.push({ kind: "plant", x: x * space.width, y: y * space.height, r: 0.038 * space.width, variant });
+  for (const [i, [x, y, variant]] of at.entries()) {
+    const plant = { kind: "plant" as const, x: x * space.width, y: y * space.height, r: 0.038 * space.width, variant };
+    items.push(i === 0 ? { ...plant, festive: true } : plant);
   }
+}
+
+/** What every team plan shares, around its own furniture. */
+function teamPlan(
+  space: SpaceDescriptor,
+  items: FloorItem[],
+  seats: Seat[],
+  propSpot: FloorPlan["propSpot"],
+): FloorPlan {
+  return { items, standing: [], seats, board: boardGeometry(space), windows: teamWindows(space), propSpot, garland: null };
 }
 
 /** One round table + capacity seats: talking in a circle. */
@@ -1857,7 +1921,8 @@ function buildMeetingFloor(space: SpaceDescriptor): FloorPlan {
   // Corner plants — sparse, so the table stays the focus.
   pushPlants(items, space, [[0.08, 0.1, "palm"], [0.92, 0.9, "bush"]]);
 
-  return { items, standing: [], seats, board: boardGeometry(space), windows: teamWindows(space) };
+  // On the table, off its middle: arrivals spawn at the room's centre.
+  return teamPlan(space, items, seats, { x: 0.5 * W - tr * 0.5, y: 0.5 * H + tr * 0.35, z: MEETING_TABLE_H });
 }
 
 /** A desk island, three facing two: heads-down work within earshot. */
@@ -1887,7 +1952,8 @@ function buildDesksFloor(space: SpaceDescriptor): FloorPlan {
   }
   pushPlants(items, space, [[0.92, 0.1, "palm"], [0.08, 0.9, "bush"], [0.92, 0.9, "bush"]]);
 
-  return { items, standing: [], seats, board: boardGeometry(space), windows: teamWindows(space) };
+  // The middle desk of the far row, where its neighbours have a lamp.
+  return teamPlan(space, items, seats, { x: 0.5 * W + dw * 0.36, y: 0.44 * H + dh * 0.5, z: DESK_H });
 }
 
 /** A sofa, a low table and two armchairs: chatting and breaks. */
@@ -1913,7 +1979,8 @@ function buildLoungeFloor(space: SpaceDescriptor): FloorPlan {
   items.push({ kind: "floorLamp", x: 0.2 * W, y: 0.82 * H });
   pushPlants(items, space, [[0.92, 0.12, "palm"], [0.08, 0.9, "bush"], [0.9, 0.9, "bush"]]);
 
-  return { items, standing: [], seats, board: boardGeometry(space), windows: teamWindows(space) };
+  // The low table's near side, between the mug and the book.
+  return teamPlan(space, items, seats, { x: 0.487 * W, y: 0.575 * H, z: LOW_TABLE_H });
 }
 
 /** A long counter with a row of stools: dropping by for a quick word. */
@@ -1934,7 +2001,8 @@ function buildCafeFloor(space: SpaceDescriptor): FloorPlan {
   for (let i = 0; i < 5; i++) pushStool(items, seats, (0.3 + i * 0.1) * W, 0.6 * H, sr);
   pushPlants(items, space, [[0.92, 0.12, "palm"], [0.08, 0.9, "bush"], [0.92, 0.9, "palm"]]);
 
-  return { items, standing: [], seats, board: boardGeometry(space), windows: teamWindows(space) };
+  // The counter, between two mugs.
+  return teamPlan(space, items, seats, { x: 0.45 * W, y: 0.455 * H, z: COUNTER_H });
 }
 
 // ---------------------------------------------------------------------------
@@ -1958,6 +2026,8 @@ function depthOf(V: View, item: FloorItem | WallSeg): number {
     case "monitor":
     case "mug":
     case "deskLamp":
+    case "gift":
+    case "partyHat":
       return depthAt(V, item.x, item.y) + PROP_BIAS;
     case "wallSeg":
       return depthAt(V, (item.x0 + item.x1) / 2, (item.y0 + item.y1) / 2);
@@ -1965,6 +2035,8 @@ function depthOf(V: View, item: FloorItem | WallSeg): number {
     case "plant":
     case "pendant":
     case "floorLamp":
+    case "tree":
+    case "balloons":
       return depthAt(V, item.x, item.y);
     default:
       return 0;
@@ -1983,6 +2055,7 @@ function footprintOf(item: FloorItem | WallSeg): Footprint {
     case "stool":
       return { x0: item.x - item.r, y0: item.y - item.r, x1: item.x + item.r, y1: item.y + item.r };
     case "plant":
+    case "tree":
       return { x0: item.x - item.r * 0.5, y0: item.y - item.r * 0.5, x1: item.x + item.r * 0.5, y1: item.y + item.r * 0.5 };
     case "monitor":
       return { x0: item.x - item.w / 2, y0: item.y - 2, x1: item.x + item.w / 2, y1: item.y + 2 };
@@ -1998,6 +2071,9 @@ function footprintOf(item: FloorItem | WallSeg): Footprint {
     case "deskLamp":
     case "pendant":
     case "floorLamp":
+    case "balloons":
+    case "gift":
+    case "partyHat":
       return { x0: item.x - 8, y0: item.y - 8, x1: item.x + 8, y1: item.y + 8 };
     default:
       return { x0: 0, y0: 0, x1: 0, y1: 0 };
@@ -2069,9 +2145,10 @@ function roomSegments(room: Extract<FloorItem, { kind: "room" }>): WallSeg[] {
 // The backdrop (shared by the live cache and the picker thumbnails)
 // ---------------------------------------------------------------------------
 
-/** Paint an empty team room in `layout` to fit `canvas` (the layout picker's
- *  thumbnails). Only proportions matter here: team rooms are 800×600. */
-export function paintLayoutPreview(canvas: HTMLCanvasElement, layout: TeamLayout): void {
+/** Paint an empty team room in `layout`, wearing `decor`, to fit `canvas`
+ *  (the layout and decoration pickers' thumbnails). Only proportions matter
+ *  here: team rooms are 800×600. */
+export function paintLayoutPreview(canvas: HTMLCanvasElement, layout: TeamLayout, decor: Decor | null = null): void {
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(canvas.clientWidth * dpr);
   canvas.height = Math.round(canvas.clientHeight * dpr);
@@ -2090,7 +2167,7 @@ export function paintLayoutPreview(canvas: HTMLCanvasElement, layout: TeamLayout
     capacity: 10,
   };
   const V = fitView(canvas.width, canvas.height, space, CAM_REST);
-  const plan = buildFloor(space);
+  const plan = buildFloor(space, decor);
   sortStanding(plan.standing, V);
   // Always daylight: a thumbnail is a floor plan, not a mood. No board: its
   // signage would swamp it.
@@ -2136,6 +2213,7 @@ function paintBackdrop(
   ctx.fill();
 
   drawFarWalls(ctx, V, W, H, plan, light, pal);
+  if (plan.garland) drawGarland(ctx, V, W, H, plan.garland, light, pal);
   if (boardNotes !== null) drawBoard(ctx, V, plan.board, boardNotes, pal);
 
   // The floor slab's visible edges.
@@ -2415,6 +2493,12 @@ function drawFurnitureShadows(ctx: CanvasRenderingContext2D, items: FloorItem[],
       case "plant":
         ctx.arc(it.x + sh.dx * 1.6, it.y + sh.dy * 1.6, it.r * 0.8, 0, Math.PI * 2);
         break;
+      case "tree":
+        ctx.arc(it.x + sh.dx * 1.8, it.y + sh.dy * 1.8, it.r * 1.05, 0, Math.PI * 2);
+        break;
+      case "balloons":
+        ctx.arc(it.x + sh.dx * 0.5, it.y + sh.dy * 0.5, 7, 0, Math.PI * 2);
+        break;
       case "floorLamp":
         ctx.arc(it.x + sh.dx * 2, it.y + sh.dy * 2, 11, 0, Math.PI * 2);
         break;
@@ -2531,6 +2615,7 @@ function drawLampLight(ctx: CanvasRenderingContext2D, items: FloorItem[], lamp: 
     else if (it.kind === "deskLamp") { x = it.x - 8; y = it.y + 10; r = 50; a = 0.6; }
     else if (it.kind === "floorLamp") { x = it.x; y = it.y; r = 75; a = 0.55; }
     else if (it.kind === "monitor") { x = it.x; y = it.y + 12; r = 28; a = 0.22; }
+    else if (it.kind === "tree") { x = it.x; y = it.y; r = it.r * 2.6; a = 0.4; }
     else continue;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     const rgb = it.kind === "monitor" ? "190,215,255" : GLOW;
@@ -2809,6 +2894,18 @@ function drawStanding(
       break;
     case "book":
       drawBook(ctx, V, it, pal);
+      break;
+    case "tree":
+      drawTree(ctx, V, it, pal, light);
+      break;
+    case "balloons":
+      drawBalloons(ctx, V, it, pal);
+      break;
+    case "gift":
+      drawGift(ctx, V, it, pal);
+      break;
+    case "partyHat":
+      drawPartyHat(ctx, V, it, pal);
       break;
     case "wallSeg":
       drawGlass(ctx, V, it, pal);
@@ -3114,6 +3211,271 @@ function drawPlant(
       ctx.fill();
     }
   }
+}
+
+// --- Decorations ---
+
+/** A small light: a dot, haloed once the lamps are on. */
+function drawBulb(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, lamp: number): void {
+  if (lamp > 0) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.2);
+    g.addColorStop(0, `rgba(${GLOW},${0.55 * lamp})`);
+    g.addColorStop(1, `rgba(${GLOW},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = lamp > 0 ? mixHex(color, "#fff3d0", 0.45 * lamp) : color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/**
+ * A decoration set's string along the top of both far walls, hanging in
+ * swags: a fir garland with lights for Christmas, pennants for New Year.
+ */
+function drawGarland(
+  ctx: CanvasRenderingContext2D,
+  V: View,
+  W: number,
+  H: number,
+  decor: Decor,
+  light: Light,
+  pal: Palette,
+): void {
+  const s = V.scale;
+  const colors = decor === "christmas" ? [pal.festRed, pal.festGold, pal.sill] : [pal.festGold, pal.festRed, pal.festNavy];
+  const zTop = WALL_H - 6;
+  const sag = 8;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const [len, P] of [
+    [H, (a: number, z: number) => pt(V, 0, a, z)],
+    [W, (a: number, z: number) => pt(V, a, 0, z)],
+  ] as const) {
+    const swags = Math.max(1, Math.round(len / 90));
+    const span = len / swags;
+    const per = 5; // lights or pennants per swag
+    // The string at `u` swags along the wall.
+    const at = (u: number) => {
+      const t = u - Math.floor(u);
+      return { a: u * span, z: zTop - sag * 4 * t * (1 - t) };
+    };
+    ctx.beginPath();
+    for (let k = 0; k <= swags * 12; k++) {
+      const { a, z } = at(k / 12);
+      const p = P(a, z);
+      if (k === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    if (decor === "christmas") {
+      ctx.strokeStyle = pal.firLo;
+      ctx.lineWidth = 4.2 * s;
+      ctx.stroke();
+      ctx.strokeStyle = pal.fir;
+      ctx.lineWidth = 2.2 * s;
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = pal.baseboard;
+      ctx.lineWidth = Math.max(1, 0.9 * s);
+      ctx.stroke();
+    }
+    for (let k = 0; k < swags * per; k++) {
+      const u = (k + 0.5) / per;
+      const { a, z } = at(u);
+      const color = colors[k % colors.length];
+      if (decor === "christmas") {
+        const p = P(a, z - 2.5);
+        drawBulb(ctx, p.x, p.y, 2.1 * s, color, light.lamp);
+      } else {
+        const hw = (span / per) * 0.36;
+        ctx.fillStyle = color;
+        poly(ctx, [P(a - hw, at(u - hw / span).z), P(a + hw, at(u + hw / span).z), P(a, z - 10)]);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** A fir in a pot: four tiers of boughs, baubles, lights after dark, a star. */
+function drawTree(
+  ctx: CanvasRenderingContext2D,
+  V: View,
+  it: Extract<FloorItem, { kind: "tree" }>,
+  pal: Palette,
+  light: Light,
+): void {
+  const { x, y, r } = it;
+  const s = V.scale;
+  const potH = r * 0.55;
+  isoCyl(ctx, V, x, y, r * 0.42, 0, potH, pal.soil, pal.pot, pal.potSide, "rgba(60,38,18,0.3)");
+  isoCyl(ctx, V, x, y, r * 0.1, potH, potH + r * 0.5, null, pal.walnut, pal.walnutDark);
+
+  const foot = pt(V, x, y, potH + r * 0.3);
+  const height = r * 3.7 * s;
+  const tiers = 4;
+  // Half-width of the boughs at `t` of the way up (0 = foot, 1 = tip).
+  const halfAt = (t: number) => r * 1.45 * s * (1 - t * 0.78);
+  for (let i = 0; i < tiers; i++) {
+    const t = i / tiers;
+    const hw = halfAt(t);
+    const y0 = foot.y - height * t * 0.8;
+    const tip = y0 - height * (i === tiers - 1 ? 0.4 : 0.36);
+    const g = ctx.createLinearGradient(foot.x - hw, 0, foot.x + hw, 0);
+    g.addColorStop(0, pal.firLo);
+    g.addColorStop(0.6, pal.firHi);
+    g.addColorStop(1, pal.fir);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(foot.x, tip);
+    ctx.lineTo(foot.x + hw, y0);
+    ctx.quadraticCurveTo(foot.x, y0 + hw * V.cam.pitch * 0.55, foot.x - hw, y0);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const top = foot.y - height;
+  const baubles = [pal.festRed, pal.festGold, pal.sill];
+  for (let k = 0; k < 11; k++) {
+    const t = 0.06 + 0.72 * hash01(k * 7 + 1);
+    const px = foot.x + (hash01(k * 13 + 5) * 2 - 1) * halfAt(t) * 0.72;
+    const py = foot.y - height * t * 0.86;
+    if (k % 3 === 2) drawBulb(ctx, px, py, 1.5 * s, pal.festGold, light.lamp);
+    else {
+      ctx.fillStyle = baubles[k % baubles.length];
+      ctx.beginPath();
+      ctx.arc(px, py, 2.8 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // The star on the tip.
+  const sr = 5.5 * s;
+  if (light.lamp > 0) drawBulb(ctx, foot.x, top, sr * 0.9, pal.festGold, light.lamp);
+  ctx.fillStyle = pal.festGold;
+  ctx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5;
+    const rr = k % 2 ? sr * 0.45 : sr;
+    ctx.lineTo(foot.x + Math.cos(a) * rr, top + Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+/** Three balloons on strings, tied to a weight on the floor. */
+function drawBalloons(
+  ctx: CanvasRenderingContext2D,
+  V: View,
+  it: Extract<FloorItem, { kind: "balloons" }>,
+  pal: Palette,
+): void {
+  const s = V.scale;
+  isoCyl(ctx, V, it.x, it.y, 5, 0, 6, pal.metalHi, pal.metalHi, pal.metal);
+  const knot = pt(V, it.x, it.y, 6);
+  // [sideways px, height, colour], the one behind first.
+  const bunch: Array<[number, number, string]> = [
+    [2, 118, pal.festRed],
+    [-17, 94, pal.festGold],
+    [18, 90, pal.festNavy],
+  ];
+  const rx = 13 * s;
+  const ry = 16 * s;
+  for (const [dx, z, color] of bunch) {
+    const c = pt(V, it.x, it.y, z);
+    const cx = c.x + dx * s;
+    ctx.strokeStyle = "rgba(60,38,18,0.45)";
+    ctx.lineWidth = Math.max(1, 0.6 * s);
+    ctx.beginPath();
+    ctx.moveTo(knot.x, knot.y);
+    ctx.quadraticCurveTo(knot.x + dx * s * 0.2, (knot.y + c.y) / 2, cx, c.y + ry);
+    ctx.stroke();
+    const g = ctx.createRadialGradient(cx - rx * 0.35, c.y - ry * 0.4, rx * 0.1, cx, c.y, ry);
+    g.addColorStop(0, lighten(color, 0.45));
+    g.addColorStop(0.5, color);
+    g.addColorStop(1, shade(color, 0.82));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cx, c.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = shade(color, 0.82);
+    poly(ctx, [
+      { x: cx, y: c.y + ry - 0.5 * s },
+      { x: cx - 2 * s, y: c.y + ry + 3 * s },
+      { x: cx + 2 * s, y: c.y + ry + 3 * s },
+    ]);
+    ctx.fill();
+  }
+}
+
+/** A wrapped present: a red box, a gold ribbon both ways, a bow. */
+function drawGift(
+  ctx: CanvasRenderingContext2D,
+  V: View,
+  it: Extract<FloorItem, { kind: "gift" }>,
+  pal: Palette,
+): void {
+  const { x, y, z } = it;
+  const w = 18;
+  const h = 15;
+  const top = z + 12;
+  isoBox(ctx, V, x - w / 2, y - h / 2, w, h, z, top, pal.festRed, shade(pal.festRed, 0.86), shade(pal.festRed, 0.7));
+  const gold = pal.festGold;
+  isoBox(ctx, V, x - 1.7, y - h / 2, 3.4, h, z, top + 0.2, gold, null, shade(gold, 0.8));
+  isoBox(ctx, V, x - w / 2, y - 1.7, w, 3.4, z, top + 0.2, gold, shade(gold, 0.9), null);
+  const c = pt(V, x, y, top + 1.5);
+  ctx.fillStyle = gold;
+  for (const dx of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(c.x + dx * 3.4 * V.scale, c.y, 3.4 * V.scale, 2.1 * V.scale, dx * -0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** A party hat: a gold cone with a navy band and a white pompom. */
+function drawPartyHat(
+  ctx: CanvasRenderingContext2D,
+  V: View,
+  it: Extract<FloorItem, { kind: "partyHat" }>,
+  pal: Palette,
+): void {
+  const s = V.scale;
+  const base = pt(V, it.x, it.y, it.z);
+  const tip = pt(V, it.x, it.y, it.z + 25);
+  const rx = 9 * s;
+  const ry = rx * V.cam.pitch;
+  const cone = () => {
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(base.x + rx, base.y);
+    ctx.ellipse(base.x, base.y, rx, ry, 0, 0, Math.PI);
+    ctx.closePath();
+  };
+  const g = ctx.createLinearGradient(base.x - rx, 0, base.x + rx, 0);
+  g.addColorStop(0, shade(pal.festGold, 0.8));
+  g.addColorStop(0.55, pal.festGold);
+  g.addColorStop(1, shade(pal.festGold, 0.88));
+  ctx.fillStyle = g;
+  cone();
+  ctx.fill();
+  // The band: the cone's own foot, clipped to it.
+  ctx.save();
+  cone();
+  ctx.clip();
+  ctx.strokeStyle = pal.festNavy;
+  ctx.lineWidth = 3.4 * s;
+  ctx.beginPath();
+  ctx.ellipse(base.x, base.y - 3 * s, rx, ry, 0, 0, Math.PI);
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = pal.sill;
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, 3 * s, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 /** A monitor standing on a desk: a foot, and a panel facing the viewer. */

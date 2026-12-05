@@ -95,8 +95,10 @@ import {
 } from "./auth.js";
 import { boardGeometry, boardOpen } from "./board.js";
 import {
+  isDecor,
   rectContains,
   type NoteInfo,
+  type Org,
   type Peer,
   type RosterMember,
   type SpaceDescriptor,
@@ -362,6 +364,7 @@ const ui = new UIManager(
     onRoomInset: (inset) => renderer.setInset(inset),
     onOpenMembersPanel: handleOpenMembersPanel,
     onRemoveMember: handleRemoveMember,
+    onSetDecor: (decor) => session?.net.send({ t: "set_decor", decor }),
     onRenameOrg: handleRenameOrg,
     onSendSupport: handleSendSupport,
     onOpenBilling: handleOpenBilling,
@@ -1526,6 +1529,16 @@ async function handleSendSupport(message: string): Promise<void> {
   }
 }
 
+/** Show the org as the server describes it: its name, and its decorations —
+ *  none for a set this client is too old to know. */
+function applyOrg(org: Org): void {
+  ui.setOrgName(org.name);
+  document.title = `Hiroba — ${org.name}`;
+  const decor = isDecor(org.decor) ? org.decor : null;
+  ui.setDecor(org.decor === undefined ? undefined : decor);
+  renderer.setDecor(decor);
+}
+
 // ---------------------------------------------------------------------------
 // Rename the organization (admin)
 // ---------------------------------------------------------------------------
@@ -2218,8 +2231,7 @@ function initSession(net: HirobaNet, msg: WelcomeMsg, iceServers: RTCIceServer[]
     pageAutoUnmuted: false,
   };
 
-  ui.setOrgName(msg.org.name);
-  document.title = `Hiroba — ${msg.org.name}`;
+  applyOrg(msg.org);
   ui.setMuted(audio.isMuted);
   ui.setScreenSharing(false);
   ui.setCameraOn(false);
@@ -2656,10 +2668,7 @@ function bindServerMessages(net: HirobaNet): void {
 
   // --- Org scope (sidebar) ---
 
-  net.on("org", (e) => {
-    ui.setOrgName(e.detail.org.name);
-    document.title = `Hiroba — ${e.detail.org.name}`;
-  });
+  net.on("org", (e) => applyOrg(e.detail.org));
 
   net.on("spaces", (e) => {
     if (!session) return;

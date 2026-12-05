@@ -23,6 +23,18 @@
 export interface Org {
   id: string;
   name: string;
+  /** The decoration set that is up, or null. A server from before
+   *  decorations sends none (and ignores `set_decor`); a newer one may name
+   *  a set this client does not know — see `isDecor`. */
+  decor?: string | null;
+}
+
+/** A set of seasonal decorations an admin puts up across the org's rooms. */
+export const DECORS = ["christmas", "new_year"] as const;
+export type Decor = (typeof DECORS)[number];
+
+export function isDecor(v: unknown): v is Decor {
+  return (DECORS as readonly unknown[]).includes(v);
 }
 
 /** What a space is for. `team` spaces behave as a single group call. */
@@ -241,6 +253,13 @@ export interface RenameOrgMsg {
   name: string;
 }
 
+/** Put a decoration set up across the org's rooms, or (null) take it down
+ *  (admin only). The server answers with `org` to everyone. */
+export interface SetDecorMsg {
+  t: "set_decor";
+  decor: Decor | null;
+}
+
 /** Post a message to the current space's chat. */
 export interface PostNoteMsg {
   t: "post_note";
@@ -358,6 +377,7 @@ export type ClientMsg =
   | JoinAnswerMsg
   | JoinCancelMsg
   | RenameOrgMsg
+  | SetDecorMsg
   | PostNoteMsg
   | RemoveNoteMsg
   | ReactMsg
@@ -410,7 +430,7 @@ export interface SpaceSnapshotMsg {
   peers: Peer[];
 }
 
-/** The org was renamed (`rename_org`). */
+/** The org was renamed (`rename_org`) or redecorated (`set_decor`). */
 export interface OrgMsg {
   t: "org";
   org: Org;

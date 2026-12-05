@@ -1774,6 +1774,17 @@ a.hud-pill {
   color: var(--ink-mute);
 }
 
+/* The decorations panel: the same thumbnails, filling the card's width. */
+#decor-choices .layout-choice {
+  flex: 1;
+}
+
+#decor-choices canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+}
+
 /* "Lock it" switch under the layouts (members with an account only). */
 .check-field {
   display: flex;

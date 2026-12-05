@@ -201,6 +201,9 @@ const EN = {
   errRemoveMember: "Couldn't remove that member. Please try again.",
 
   // Rename the organization (admin)
+  decorTitle: "Decorations",
+  decorNames: { none: "None", christmas: "Christmas", new_year: "New Year" },
+  decorHint: "Shows in every room, for everyone.",
   renameOrgTitle: "Rename organization",
   renameOrgSave: "Save",
   errRenameOrg: "Couldn't rename the organization. Please try again.",
@@ -626,6 +629,9 @@ const JA: typeof EN = {
   errRemoveMember: "メンバーを削除できませんでした。もう一度お試しください。",
 
   // Rename the organization (admin)
+  decorTitle: "飾り付け",
+  decorNames: { none: "なし", christmas: "クリスマス", new_year: "新年" },
+  decorHint: "すべての部屋に、全員に表示されます。",
   renameOrgTitle: "組織名を変更",
   renameOrgSave: "保存",
   errRenameOrg: "組織名を変更できませんでした。もう一度お試しください。",
@@ -1050,6 +1056,9 @@ const ES: typeof EN = {
   errRemoveMember: "No se pudo quitar a ese miembro. Inténtalo de nuevo.",
 
   // Rename the organization (admin)
+  decorTitle: "Decoración",
+  decorNames: { none: "Ninguna", christmas: "Navidad", new_year: "Año Nuevo" },
+  decorHint: "Se ve en todas las salas, para todos.",
   renameOrgTitle: "Cambiar el nombre de la organización",
   renameOrgSave: "Guardar",
   errRenameOrg: "No se pudo cambiar el nombre de la organización. Inténtalo de nuevo.",
@@ -1475,6 +1484,9 @@ const FR: typeof EN = {
   errRemoveMember: "Impossible de retirer ce membre. Veuillez réessayer.",
 
   // Rename the organization (admin)
+  decorTitle: "Décorations",
+  decorNames: { none: "Aucune", christmas: "Noël", new_year: "Nouvel An" },
+  decorHint: "Visible dans toutes les salles, pour tout le monde.",
   renameOrgTitle: "Renommer l'organisation",
   renameOrgSave: "Enregistrer",
   errRenameOrg: "Impossible de renommer l'organisation. Veuillez réessayer.",
@@ -1900,6 +1912,9 @@ const PT: typeof EN = {
   errRemoveMember: "Não foi possível remover esse membro. Tente novamente.",
 
   // Rename the organization (admin)
+  decorTitle: "Decoração",
+  decorNames: { none: "Nenhuma", christmas: "Natal", new_year: "Ano Novo" },
+  decorHint: "Aparece em todas as salas, para todos.",
   renameOrgTitle: "Renomear organização",
   renameOrgSave: "Salvar",
   errRenameOrg: "Não foi possível renomear a organização. Tente novamente.",
@@ -2327,6 +2342,9 @@ const DE: typeof EN = {
   errRemoveMember: "Das Mitglied konnte nicht entfernt werden. Bitte versuch es noch einmal.",
 
   // Rename the organization (admin)
+  decorTitle: "Dekoration",
+  decorNames: { none: "Keine", christmas: "Weihnachten", new_year: "Neujahr" },
+  decorHint: "Erscheint in allen Räumen, für alle.",
   renameOrgTitle: "Organisation umbenennen",
   renameOrgSave: "Speichern",
   errRenameOrg: "Die Organisation konnte nicht umbenannt werden. Bitte versuch es noch einmal.",

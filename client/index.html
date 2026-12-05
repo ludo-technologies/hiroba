@@ -451,6 +451,16 @@
             >
               Rename organization
             </button>
+            <!-- Hidden when the server is from before decorations. -->
+            <button
+              id="decor-btn"
+              class="admin-menu-item"
+              type="button"
+              role="menuitem"
+              data-i18n="decorTitle"
+            >
+              Decorations
+            </button>
             <!-- Only does anything when the auth backend has billing on. -->
             <button
               id="billing-panel-btn"
@@ -652,6 +662,18 @@
 
         <p id="support-sent" class="auth-hint" role="status" data-i18n="supportSent" hidden>Sent. We'll reply by e-mail.</p>
         <p id="support-error" class="error" role="alert" hidden></p>
+      </div>
+    </div>
+
+    <!-- Put a decoration set up across the org's rooms (admin). -->
+    <div id="decor-panel" class="overlay" hidden>
+      <div class="card invite-card" role="dialog" aria-modal="true" aria-labelledby="decor-title">
+        <header class="invite-head">
+          <span id="decor-title" class="invite-title" data-i18n="decorTitle">Decorations</span>
+          <button id="decor-close" type="button" class="ghost-btn" data-i18n="closePanel">Close</button>
+        </header>
+        <div id="decor-choices" class="layout-choices" role="radiogroup" aria-labelledby="decor-title"></div>
+        <p class="layout-hint" data-i18n="decorHint">Shows in every room, for everyone.</p>
       </div>
     </div>
 

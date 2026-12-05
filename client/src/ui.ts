@@ -15,7 +15,9 @@
  */
 
 import {
+  DECORS,
   REACTIONS,
+  type Decor,
   type FileInfo,
   type NoteInfo,
   type Reaction,
@@ -348,6 +350,10 @@ const elScreenPerm = $<HTMLDivElement>("screen-perm");
 const elScreenPermClose = $<HTMLButtonElement>("screen-perm-close");
 const elScreenPermOpen = $<HTMLButtonElement>("screen-perm-open");
 const elScreenPermRelaunch = $<HTMLButtonElement>("screen-perm-relaunch");
+const elDecorBtn = $<HTMLButtonElement>("decor-btn");
+const elDecorPanel = $<HTMLDivElement>("decor-panel");
+const elDecorClose = $<HTMLButtonElement>("decor-close");
+const elDecorChoices = $<HTMLDivElement>("decor-choices");
 const elRenameOrgBtn = $<HTMLButtonElement>("rename-org-btn");
 const elRenameOrgPanel = $<HTMLDivElement>("rename-org-panel");
 const elRenameOrgClose = $<HTMLButtonElement>("rename-org-close");
@@ -606,6 +612,8 @@ export interface UICallbacks {
   onOpenMembersPanel(): void;
   /** Admin removes a member from the org (frees their seat). */
   onRemoveMember(subject: string): void;
+  /** Admin puts a decoration set up across the org's rooms, or takes it down. */
+  onSetDecor(decor: Decor | null): void;
   /** Admin renames the org (already trimmed and non-empty). */
   onRenameOrg(name: string): void;
   /** A member's message for the Hiroba team (already trimmed and non-empty). */
@@ -932,6 +940,8 @@ export class UIManager {
   private emailInvitesAvailable = true;
   private lastTrial: TrialDisplay | null = null;
   private isAdmin = false;
+  /** The decoration set the org has up (see `setDecor`). */
+  private decor: Decor | null = null;
   /** Billing-lock notice currently shown on the join card, if any. */
   private lastBillingLock: { trial: boolean; admin: boolean } | null = null;
   /** What the signed-in chip shows, kept for re-rendering when the org list
@@ -986,6 +996,7 @@ export class UIManager {
     this._bindBillingLock();
     this._bindInvitePanel();
     this._bindMembersPanel();
+    this._bindDecor();
     this._bindRenameOrg();
     this._bindSupport();
     this._bindHud();
@@ -2243,6 +2254,45 @@ export class UIManager {
     });
     elSupportClose.addEventListener("click", hide);
     bindOverlayDismiss(elSupportPanel, hide);
+  }
+
+  /** The org's decorations as the server reports them; `undefined` when it
+   *  is from before decorations, and the menu has no entry for them. */
+  setDecor(decor: Decor | null | undefined): void {
+    elDecorBtn.hidden = decor === undefined;
+    this.decor = decor ?? null;
+  }
+
+  /** The decorations panel: a thumbnail per set (and one for none); picking
+   *  one puts it up for everyone and closes the panel. */
+  private _bindDecor(): void {
+    const hide = () => elDecorPanel.setAttribute("hidden", "");
+    const choices = [null, ...DECORS].map((decor) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "layout-choice";
+      button.setAttribute("role", "radio");
+      const canvas = document.createElement("canvas");
+      const label = document.createElement("span");
+      button.append(canvas, label);
+      button.addEventListener("click", () => {
+        hide();
+        if (decor !== this.decor) this.callbacks.onSetDecor(decor);
+      });
+      elDecorChoices.appendChild(button);
+      return { decor, button, canvas, label };
+    });
+    elDecorBtn.addEventListener("click", () => {
+      this._setAdminMenuOpen(false);
+      elDecorPanel.removeAttribute("hidden");
+      for (const c of choices) {
+        c.button.setAttribute("aria-checked", String(c.decor === this.decor));
+        c.label.textContent = t.decorNames[c.decor ?? "none"]; // in the language of the moment
+        paintLayoutPreview(c.canvas, "meeting", c.decor);
+      }
+    });
+    elDecorClose.addEventListener("click", hide);
+    bindOverlayDismiss(elDecorPanel, hide);
   }
 
   private _bindRenameOrg(): void {
