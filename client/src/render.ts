@@ -212,7 +212,7 @@ type FloorItem =
   /** Upholstered seat; the backrest runs along `back`. */
   | { kind: "couch"; x: number; y: number; w: number; h: number; back: Side }
   /** `festive`: the one that gives its spot to a decoration set's centrepiece. */
-  | { kind: "plant"; x: number; y: number; r: number; variant: "bush" | "palm"; festive?: true }
+  | { kind: "plant"; x: number; y: number; r: number; variant: "bush" | "palm"; festive?: true; lights?: true }
   /** A walled room: glass partitions on the server's rectangle. */
   | { kind: "room"; x: number; y: number; w: number; h: number }
   /** Props that sit on a surface at height `z` and catch the light. */
@@ -226,8 +226,9 @@ type FloorItem =
   | { kind: "book"; x: number; y: number; w: number; h: number; color: string; z: number }
   /** Decorations (see `decorate`): a centrepiece on the floor, a piece on a table. */
   | { kind: "tree"; x: number; y: number; r: number }
-  | { kind: "balloons"; x: number; y: number }
-  | { kind: "gift"; x: number; y: number; z: number }
+  /** `turn` rotates which colour goes where, so bunches differ. */
+  | { kind: "balloons"; x: number; y: number; turn: number }
+  | { kind: "gift"; x: number; y: number; z: number; wrap: number }
   | { kind: "partyHat"; x: number; y: number; z: number };
 
 /** A sit target in world units. Click-to-sit walks here; tokens near a seat
@@ -280,8 +281,8 @@ interface FloorPlan {
   windows: Window[];
   /** A clear spot on a table, for a decoration set's small piece. */
   propSpot: { x: number; y: number; z: number };
-  /** The decoration set strung along the far walls, if one is up. */
-  garland: Decor | null;
+  /** The decoration set that is up, for what it puts on the walls and floor. */
+  decor: Decor | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -376,6 +377,7 @@ const RUG_MEET = "#b8c8d2"; // slate — the team meeting room's rug
 const RUG_LOUNGE = "#bfcbae"; // sage
 const RUG_CAFE = "#e2c893"; // straw
 const RUG_COMMONS = "#d7c2a4"; // jute
+const TREE_SKIRT = "#c2594b"; // the Christmas tree's red skirt
 
 // Glass partitions.
 const GLASS_H = 112;
@@ -1687,21 +1689,38 @@ function buildFloor(space: SpaceDescriptor, decor: Decor | null): FloorPlan {
   return plan;
 }
 
-/** Put a decoration set up: its centrepiece where the festive plant stood,
- *  a small piece on a table, and a string along the far walls. */
+/**
+ * Put a decoration set up. Christmas: a tree on a red skirt with presents
+ * under it where the festive plant stood, fairy lights on the other plants, a
+ * present on a table. New Year: balloons in place of the plants, a party hat
+ * on a table. Both string the far walls and windows (`drawWallDecor`), and
+ * New Year scatters confetti (`drawConfetti`).
+ */
 function decorate(plan: FloorPlan, decor: Decor): void {
-  const i = plan.items.findIndex((it) => it.kind === "plant" && it.festive);
-  const plant = plan.items[i];
-  if (plant?.kind !== "plant") throw new Error("floor plan has no festive plant");
-  const { x, y, z } = plan.propSpot;
+  const festive = plan.items.find((it) => it.kind === "plant" && it.festive);
+  if (festive?.kind !== "plant") throw new Error("floor plan has no festive plant");
+  const { x, y, r } = festive;
+  const spot = plan.propSpot;
+  // The plants that stand on the floor (not the sprig on the lobby's table).
+  const standsOnFloor = (it: FloorItem) => it.kind === "plant" && it.r >= r * 0.5;
   if (decor === "christmas") {
-    plan.items[i] = { kind: "tree", x: plant.x, y: plant.y, r: plant.r };
-    plan.items.push({ kind: "gift", x, y, z });
+    plan.items = plan.items.map((it) => {
+      if (it === festive) return { kind: "tree", x, y, r: r * 1.25 };
+      return it.kind === "plant" && standsOnFloor(it) ? { ...it, lights: true as const } : it;
+    });
+    plan.items.push({ kind: "rugRound", x, y, r: r * 1.9, color: TREE_SKIRT });
+    for (const [wrap, [dx, dy]] of ([[1.25, 0.55], [-0.2, 1.3], [0.75, 1.35]] as const).entries()) {
+      plan.items.push({ kind: "gift", x: x + dx * r, y: y + dy * r, z: 0, wrap });
+    }
+    plan.items.push({ kind: "gift", ...spot, wrap: 0 });
   } else {
-    plan.items[i] = { kind: "balloons", x: plant.x, y: plant.y };
-    plan.items.push({ kind: "partyHat", x, y, z });
+    let turn = 0;
+    plan.items = plan.items.map((it) =>
+      standsOnFloor(it) && it.kind === "plant" ? { kind: "balloons", x: it.x, y: it.y, turn: turn++ } : it,
+    );
+    plan.items.push({ kind: "partyHat", ...spot });
   }
-  plan.garland = decor;
+  plan.decor = decor;
 }
 
 /** Surface heights, world units. */
@@ -1844,7 +1863,7 @@ function buildLobbyFloor(space: SpaceDescriptor): FloorPlan {
 
   // The café counter, between two mugs.
   const propSpot = { x: 0.755 * W, y: 0.69 * H, z: COUNTER_H };
-  return { items, standing: [], seats, board: boardGeometry(space), windows, propSpot, garland: null };
+  return { items, standing: [], seats, board: boardGeometry(space), windows, propSpot, decor: null };
 }
 
 /**
@@ -1890,7 +1909,7 @@ function teamPlan(
   seats: Seat[],
   propSpot: FloorPlan["propSpot"],
 ): FloorPlan {
-  return { items, standing: [], seats, board: boardGeometry(space), windows: teamWindows(space), propSpot, garland: null };
+  return { items, standing: [], seats, board: boardGeometry(space), windows: teamWindows(space), propSpot, decor: null };
 }
 
 /** One round table + capacity seats: talking in a circle. */
@@ -2213,7 +2232,7 @@ function paintBackdrop(
   ctx.fill();
 
   drawFarWalls(ctx, V, W, H, plan, light, pal);
-  if (plan.garland) drawGarland(ctx, V, W, H, plan.garland, light, pal);
+  if (plan.decor) drawWallDecor(ctx, V, W, H, plan.windows, plan.decor, light, pal);
   if (boardNotes !== null) drawBoard(ctx, V, plan.board, boardNotes, pal);
 
   // The floor slab's visible edges.
@@ -2238,6 +2257,7 @@ function paintBackdrop(
     else if (it.kind === "rugRound") drawRoundRug(ctx, it.x, it.y, it.r, it.color, hair);
     else if (it.kind === "room") drawRoomFloor(ctx, it, hair, pal);
   }
+  if (plan.decor === "new_year") drawConfetti(ctx, W, H, pal);
   drawFurnitureShadows(ctx, plan.items, light);
 
   // Shadow along the foot of the far walls.
@@ -2869,7 +2889,7 @@ function drawStanding(
       drawCouch(ctx, V, it, pal);
       break;
     case "plant":
-      drawPlant(ctx, V, it, pal);
+      drawPlant(ctx, V, it, pal, light);
       break;
     case "monitor":
       drawMonitor(ctx, V, it, pal, light);
@@ -3154,6 +3174,7 @@ function drawPlant(
   V: View,
   it: Extract<FloorItem, { kind: "plant" }>,
   pal: Palette,
+  light: Light,
 ): void {
   const { x, y, r } = it;
   const potH = r * 0.9;
@@ -3211,6 +3232,16 @@ function drawPlant(
       ctx.fill();
     }
   }
+
+  // Fairy lights through the leaves (Christmas).
+  if (it.lights) {
+    const colors = [pal.festRed, pal.festGold, pal.sill];
+    for (let k = 0; k < 9; k++) {
+      const a = hash01(k * 17 + Math.round(x)) * Math.PI * 2;
+      const d = Math.sqrt(hash01(k * 29 + 3)) * s * 1.05;
+      drawBulb(ctx, top.x + Math.cos(a) * d, top.y - s * 0.85 + Math.sin(a) * d * 0.8, 0.075 * s, colors[k % 3], light.lamp);
+    }
+  }
 }
 
 // --- Decorations ---
@@ -3233,32 +3264,66 @@ function drawBulb(ctx: CanvasRenderingContext2D, x: number, y: number, r: number
 }
 
 /**
- * A decoration set's string along the top of both far walls, hanging in
- * swags: a fir garland with lights for Christmas, pennants for New Year.
+ * What a decoration set hangs on the far walls: a string along the top of
+ * both, in swags — a fir garland with lights and red bows for Christmas,
+ * pennants for New Year — and a string of lights around every window.
  */
-function drawGarland(
+function drawWallDecor(
   ctx: CanvasRenderingContext2D,
   V: View,
   W: number,
   H: number,
+  windows: Window[],
   decor: Decor,
   light: Light,
   pal: Palette,
 ): void {
   const s = V.scale;
-  const colors = decor === "christmas" ? [pal.festRed, pal.festGold, pal.sill] : [pal.festGold, pal.festRed, pal.festNavy];
-  const zTop = WALL_H - 6;
-  const sag = 8;
+  const xmas = decor === "christmas";
+  const colors = xmas ? [pal.festRed, pal.festGold, pal.sill] : [pal.festGold, pal.festRed, pal.festNavy];
+  const zTop = WALL_H - 5;
+  const sag = 13;
   ctx.save();
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+
+  // Lights around the windows: up one side, along the top, down the other.
+  for (const win of windows) {
+    const P = (along: number, z: number) => (win.wall === "right" ? pt(V, along, 1, z) : pt(V, 1, along, z));
+    const a0 = win.at - 6;
+    const a1 = win.at + win.w + 6;
+    const z0 = 30;
+    const z1 = WALL_H - 16;
+    const path: Array<[number, number]> = [[a0, z0], [a0, z1], [a1, z1], [a1, z0]];
+    ctx.strokeStyle = xmas ? pal.firLo : pal.baseboard;
+    ctx.lineWidth = Math.max(1, (xmas ? 1.6 : 0.9) * s);
+    ctx.beginPath();
+    for (const [i, [a, z]] of path.entries()) {
+      const p = P(a, z);
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    let k = 0;
+    for (let i = 0; i < path.length - 1; i++) {
+      const [ax, az] = path[i];
+      const [bx, bz] = path[i + 1];
+      const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 15));
+      for (let j = 0; j < n; j++) {
+        const p = P(lerp(ax, bx, (j + 0.5) / n), lerp(az, bz, (j + 0.5) / n));
+        drawBulb(ctx, p.x, p.y, 1.9 * s, colors[k++ % colors.length], light.lamp);
+      }
+    }
+  }
+
+  // The string along the top of each wall.
   for (const [len, P] of [
-    [H, (a: number, z: number) => pt(V, 0, a, z)],
-    [W, (a: number, z: number) => pt(V, a, 0, z)],
+    [H, (a: number, z: number) => pt(V, 1, a, z)],
+    [W, (a: number, z: number) => pt(V, a, 1, z)],
   ] as const) {
-    const swags = Math.max(1, Math.round(len / 90));
+    const swags = Math.max(1, Math.round(len / 100));
     const span = len / swags;
-    const per = 5; // lights or pennants per swag
+    const per = xmas ? 6 : 5; // lights or pennants per swag
     // The string at `u` swags along the wall.
     const at = (u: number) => {
       const t = u - Math.floor(u);
@@ -3271,12 +3336,12 @@ function drawGarland(
       if (k === 0) ctx.moveTo(p.x, p.y);
       else ctx.lineTo(p.x, p.y);
     }
-    if (decor === "christmas") {
+    if (xmas) {
       ctx.strokeStyle = pal.firLo;
-      ctx.lineWidth = 4.2 * s;
+      ctx.lineWidth = 7 * s;
       ctx.stroke();
       ctx.strokeStyle = pal.fir;
-      ctx.lineWidth = 2.2 * s;
+      ctx.lineWidth = 4 * s;
       ctx.stroke();
     } else {
       ctx.strokeStyle = pal.baseboard;
@@ -3287,18 +3352,48 @@ function drawGarland(
       const u = (k + 0.5) / per;
       const { a, z } = at(u);
       const color = colors[k % colors.length];
-      if (decor === "christmas") {
-        const p = P(a, z - 2.5);
-        drawBulb(ctx, p.x, p.y, 2.1 * s, color, light.lamp);
+      if (xmas) {
+        const p = P(a, z - 3.5);
+        drawBulb(ctx, p.x, p.y, 2.8 * s, color, light.lamp);
       } else {
-        const hw = (span / per) * 0.36;
+        const hw = (span / per) * 0.4;
         ctx.fillStyle = color;
-        poly(ctx, [P(a - hw, at(u - hw / span).z), P(a + hw, at(u + hw / span).z), P(a, z - 10)]);
+        poly(ctx, [P(a - hw, at(u - hw / span).z), P(a + hw, at(u + hw / span).z), P(a, z - 17)]);
+        ctx.fill();
+      }
+    }
+    // A red bow where each swag is pinned up.
+    if (xmas) {
+      for (let k = 1; k < swags; k++) {
+        const c = P(k * span, zTop);
+        ctx.fillStyle = pal.festRed;
+        for (const d of [-1, 1]) {
+          poly(ctx, [c, { x: c.x + d * 6.5 * s, y: c.y - 4 * s }, { x: c.x + d * 6.5 * s, y: c.y + 4 * s }]);
+          ctx.fill();
+          poly(ctx, [c, { x: c.x + d * 1.2 * s, y: c.y + 9 * s }, { x: c.x + d * 4.4 * s, y: c.y + 8 * s }]);
+          ctx.fill();
+        }
+        ctx.fillStyle = shade(pal.festRed, 0.8);
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 2 * s, 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
   ctx.restore();
+}
+
+/** Confetti over the floor (New Year). Floor transform set by the caller. */
+function drawConfetti(ctx: CanvasRenderingContext2D, W: number, H: number, pal: Palette): void {
+  const colors = [pal.festGold, pal.festRed, pal.festNavy, pal.sill];
+  for (let i = 0; i < 150; i++) {
+    ctx.save();
+    ctx.translate(hash01(i * 3 + 1) * W, hash01(i * 7 + 2) * H);
+    ctx.rotate(hash01(i * 11 + 5) * Math.PI);
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.fillRect(-2.6, -1.2, 5.2, 2.4);
+    ctx.restore();
+  }
 }
 
 /** A fir in a pot: four tiers of boughs, baubles, lights after dark, a star. */
@@ -3378,10 +3473,12 @@ function drawBalloons(
   isoCyl(ctx, V, it.x, it.y, 5, 0, 6, pal.metalHi, pal.metalHi, pal.metal);
   const knot = pt(V, it.x, it.y, 6);
   // [sideways px, height, colour], the one behind first.
+  const colors = [pal.festRed, pal.festGold, pal.festNavy];
+  const color = (i: number) => colors[(i + it.turn) % colors.length];
   const bunch: Array<[number, number, string]> = [
-    [2, 118, pal.festRed],
-    [-17, 94, pal.festGold],
-    [18, 90, pal.festNavy],
+    [2, 118, color(0)],
+    [-17, 94, color(1)],
+    [18, 90, color(2)],
   ];
   const rx = 13 * s;
   const ry = 16 * s;
@@ -3412,7 +3509,8 @@ function drawBalloons(
   }
 }
 
-/** A wrapped present: a red box, a gold ribbon both ways, a bow. */
+/** A wrapped present: a box, a ribbon both ways, a bow. `wrap` picks the
+ *  paper and the size. */
 function drawGift(
   ctx: CanvasRenderingContext2D,
   V: View,
@@ -3420,11 +3518,15 @@ function drawGift(
   pal: Palette,
 ): void {
   const { x, y, z } = it;
-  const w = 18;
-  const h = 15;
-  const top = z + 12;
-  isoBox(ctx, V, x - w / 2, y - h / 2, w, h, z, top, pal.festRed, shade(pal.festRed, 0.86), shade(pal.festRed, 0.7));
-  const gold = pal.festGold;
+  const [paper, gold, w, h, tall] = (
+    [
+      [pal.festRed, pal.festGold, 18, 15, 12],
+      [pal.festNavy, pal.sill, 22, 18, 16],
+      [pal.fir, pal.festRed, 16, 16, 11],
+    ] as const
+  )[it.wrap % 3];
+  const top = z + tall;
+  isoBox(ctx, V, x - w / 2, y - h / 2, w, h, z, top, paper, shade(paper, 0.86), shade(paper, 0.7));
   isoBox(ctx, V, x - 1.7, y - h / 2, 3.4, h, z, top + 0.2, gold, null, shade(gold, 0.8));
   isoBox(ctx, V, x - w / 2, y - 1.7, w, 3.4, z, top + 0.2, gold, shade(gold, 0.9), null);
   const c = pt(V, x, y, top + 1.5);
