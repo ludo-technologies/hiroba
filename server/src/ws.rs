@@ -359,6 +359,16 @@ pub async fn handle_ws(
                         org.join_answer(&pid, &id, admit).await
                     }
                     Ok(ClientMsg::JoinCancel) => org.join_cancel(&pid).await,
+                    Ok(ClientMsg::SetDecor { decor }) => {
+                        if !org.set_decor(&pid, decor).await {
+                            let _ = tx
+                                .send(ServerMsg::Error {
+                                    code: "forbidden".to_string(),
+                                    message: "Only an admin can decorate the organization.".to_string(),
+                                })
+                                .await;
+                        }
+                    }
                     Ok(ClientMsg::RenameOrg { name }) => {
                         if let Err(e) = org.rename(&pid, &name).await {
                             let (code, message) = match e {

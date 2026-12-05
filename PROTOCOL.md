@@ -270,6 +270,16 @@ The trimmed name must be 1–64 characters (else `error` code `org_name`). The
 server broadcasts the new name via `org` to the org; anyone but an admin gets
 `error` code `forbidden`. The org's `id` never changes.
 
+### `set_decor` — decorate the org's rooms (admin only)
+```json
+{ "t": "set_decor", "decor": "christmas" }
+```
+`decor` is `"christmas"`, `"new_year"`, or `null` to take the decorations
+down. One set is up at a time, in every space of the org; what it looks like
+and where it goes is the client's. The server broadcasts the change via `org`
+to the org; anyone but an admin gets `error` code `forbidden`. A server from
+before decorations ignores the message, and its `org` carries no `decor`.
+
 ### `post_note` — post a message to the current space's chat
 ```json
 { "t": "post_note", "text": "Back at 15:00", "files": ["991ea4e8221535b2df84cd495dd72beb"] }
@@ -471,7 +481,7 @@ Servers that predate this message ignore it, and do not expire connections.
 {
   "t": "welcome",
   "id": "7",
-  "org": { "id": "ludo", "name": "Ludo" },
+  "org": { "id": "ludo", "name": "Ludo", "decor": null },
   "you":  { "id": "7", "name": "Aoi", "color": "#4f9dde", "x": 800, "y": 600, "muted": true },
   "spaceId": "lobby",
   "space": { "id": "lobby", "name": "Lobby", "kind": "lobby", "width": 800, "height": 600, "nearRadius": 150, "farRadius": 180, "tickHz": 12, "capacity": 10 },
@@ -541,11 +551,12 @@ filled up meanwhile). To the knocker.
 To everyone the knock by `id` was put to, the one who answered included: it
 was answered, withdrawn, timed out, or the knocker left. Dismiss it.
 
-### `org` — the org was renamed (`rename_org`)
+### `org` — the org was renamed (`rename_org`) or redecorated (`set_decor`)
 ```json
-{ "t": "org", "org": { "id": "acme", "name": "Acme Corp" } }
+{ "t": "org", "org": { "id": "acme", "name": "Acme Corp", "decor": "christmas" } }
 ```
-Broadcast to the whole org.
+Broadcast to the whole org. `decor` is the set that is up, or `null`; a
+client that does not know a set shows none.
 
 ### `spaces` — space catalog changed (e.g. after `create_space`)
 ```json

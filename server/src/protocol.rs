@@ -22,6 +22,33 @@ use serde_json::Value;
 pub struct OrgInfo {
     pub id: String,
     pub name: String,
+    /// The decoration set every room wears; `null` for none. Always sent, so
+    /// a client knows this server takes `set_decor`.
+    pub decor: Option<Decor>,
+}
+
+/// A set of seasonal decorations an admin puts up across the org's rooms.
+/// What each set looks like, and where it goes, is the client's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decor {
+    Christmas,
+    NewYear,
+}
+
+impl Decor {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Christmas => "christmas",
+            Self::NewYear => "new_year",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Christmas, Self::NewYear]
+            .into_iter()
+            .find(|d| d.as_str() == s)
+    }
 }
 
 /// What a space is for. `lobby` uses normal proximity; `team` sets its radii
@@ -424,6 +451,10 @@ pub enum ClientMsg {
     /// Rename the org (admin only).
     RenameOrg { name: String },
 
+    /// Put a decoration set up across the org's rooms, or (`null`) take it
+    /// down (admin only).
+    SetDecor { decor: Option<Decor> },
+
     /// Position update — sent at ~tickHz only when moving (current space).
     Move { x: f64, y: f64 },
 
@@ -537,7 +568,8 @@ pub enum ServerMsg {
     /// Space catalog changed (e.g. after `create_space`). Broadcast to the org.
     Spaces { spaces: Vec<SpaceDescriptor> },
 
-    /// The org was renamed (`rename_org`). Broadcast to the org.
+    /// The org was renamed (`rename_org`) or redecorated (`set_decor`).
+    /// Broadcast to the org.
     Org { org: OrgInfo },
 
     /// Org roster upsert (a member joined or changed). Broadcast to the org.

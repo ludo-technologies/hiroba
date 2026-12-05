@@ -23,7 +23,7 @@ use std::sync::Mutex;
 use rusqlite::{params, Connection};
 
 use crate::protocol::{
-    meeting_room_for, FileInfo, Reaction, SpaceDescriptor, SpaceKind, TeamLayout, SPACE_CAPACITY,
+    meeting_room_for, Decor, FileInfo, Reaction, SpaceDescriptor, SpaceKind, TeamLayout, SPACE_CAPACITY,
 };
 use crate::state::DEFAULT_COLOR;
 
@@ -52,6 +52,7 @@ pub struct Note {
 pub struct OrgCatalog {
     pub org_id: String,
     pub org_name: String,
+    pub decor: Option<Decor>,
     /// In `space_order` (insertion) order.
     pub spaces: Vec<SpaceDescriptor>,
     pub next_space_seq: u64,
@@ -88,7 +89,8 @@ impl Store {
                name           TEXT NOT NULL,
                -- team{seq} allocation counter, NOT the space count: restored
                -- verbatim so ids are never reissued after a restart.
-               next_space_seq INTEGER NOT NULL DEFAULT 1
+               next_space_seq INTEGER NOT NULL DEFAULT 1,
+               decor          TEXT
              );
              CREATE TABLE IF NOT EXISTS spaces (
                org_id      TEXT NOT NULL REFERENCES orgs(id),
@@ -187,6 +189,18 @@ impl Store {
                 |row| row.get(0),
             )
             .expect("inspect notes schema");
+        // Catalogs from before decorations: no org had any up.
+        let has_decor: bool = conn
+            .query_row(
+                "SELECT COUNT(*) > 0 FROM pragma_table_info('orgs') WHERE name = 'decor'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("inspect orgs schema");
+        if !has_decor {
+            conn.execute("ALTER TABLE orgs ADD COLUMN decor TEXT", [])
+                .expect("add orgs.decor");
+        }
         if !has_color {
             conn.execute(
                 &format!("ALTER TABLE notes ADD COLUMN author_color TEXT NOT NULL DEFAULT '{DEFAULT_COLOR}'"),
@@ -203,7 +217,7 @@ impl Store {
     pub fn load_all(&self) -> Vec<OrgCatalog> {
         let conn = self.conn.lock().expect("db lock");
         let mut orgs_stmt = conn
-            .prepare("SELECT id, name, next_space_seq FROM orgs ORDER BY id")
+            .prepare("SELECT id, name, next_space_seq, decor FROM orgs ORDER BY id")
             .expect("prepare orgs");
         let mut spaces_stmt = conn
             .prepare(
@@ -231,16 +245,16 @@ impl Store {
             )
             .expect("prepare files");
 
-        let orgs: Vec<(String, String, u64)> = orgs_stmt
+        let orgs: Vec<(String, String, u64, Option<String>)> = orgs_stmt
             .query_map([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)? as u64))
+                Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)? as u64, row.get(3)?))
             })
             .expect("query orgs")
             .collect::<Result<_, _>>()
             .expect("read org row");
 
         orgs.into_iter()
-            .map(|(org_id, org_name, next_space_seq)| {
+            .map(|(org_id, org_name, next_space_seq, decor)| {
                 let spaces = spaces_stmt
                     .query_map([&org_id], |row| {
                         let kind = if row.get::<_, String>(2)? == "lobby" {
@@ -324,6 +338,9 @@ impl Store {
                 OrgCatalog {
                     org_id,
                     org_name,
+                    decor: decor.map(|d| {
+                        Decor::parse(&d).unwrap_or_else(|| panic!("unknown org decor {d:?}"))
+                    }),
                     spaces,
                     next_space_seq,
                     notes,
@@ -353,6 +370,18 @@ impl Store {
             .expect("db lock")
             .execute("UPDATE orgs SET name = ?2 WHERE id = ?1", params![id, name])
             .expect("rename org");
+    }
+
+    /// Persist the decoration set an org has up (`set_decor`); `None` for none.
+    pub fn set_decor(&self, id: &str, decor: Option<Decor>) {
+        self.conn
+            .lock()
+            .expect("db lock")
+            .execute(
+                "UPDATE orgs SET decor = ?2 WHERE id = ?1",
+                params![id, decor.map(Decor::as_str)],
+            )
+            .expect("set org decor");
     }
 
     /// Record a space added to `org_id`'s catalog at position `ord`, and
@@ -662,6 +691,17 @@ mod tests {
         store.upsert_org("acme", "Acme");
         store.rename_org("acme", "Acme Corp");
         assert_eq!(store.load_all()[0].org_name, "Acme Corp");
+    }
+
+    #[test]
+    fn set_decor_puts_a_set_up_and_takes_it_down() {
+        let store = Store::open_in_memory();
+        store.upsert_org("acme", "Acme");
+        assert_eq!(store.load_all()[0].decor, None);
+        store.set_decor("acme", Some(Decor::NewYear));
+        assert_eq!(store.load_all()[0].decor, Some(Decor::NewYear));
+        store.set_decor("acme", None);
+        assert_eq!(store.load_all()[0].decor, None);
     }
 
     #[test]

@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 use crate::auth::Role;
 use crate::outbox::Outbox;
 use crate::protocol::{
-    FileInfo, NoteInfo, OrgInfo, PeerInfo, PeerPos, Reaction, ReactionInfo, Rect, RosterMember, ServerMsg,
+    Decor, FileInfo, NoteInfo, OrgInfo, PeerInfo, PeerPos, Reaction, ReactionInfo, Rect, RosterMember, ServerMsg,
     SpaceDescriptor, SpaceKind, Status, TeamLayout,
 };
 use crate::proximity;
@@ -417,6 +417,7 @@ fn view(desc: &SpaceDescriptor, member: &Member) -> SpaceDescriptor {
 pub struct OrgInner {
     id: String,
     name: String,
+    decor: Option<Decor>,
     members: HashMap<String, Member>,
     spaces: HashMap<String, SpaceState>,
     /// Insertion order of spaces, so the catalog is stable for clients.
@@ -548,6 +549,7 @@ impl OrgInner {
         OrgInfo {
             id: self.id.clone(),
             name: self.name.clone(),
+            decor: self.decor,
         }
     }
 
@@ -962,6 +964,7 @@ impl Org {
             inner: Arc::new(Mutex::new(OrgInner {
                 id,
                 name,
+                decor: None,
                 members: HashMap::new(),
                 spaces,
                 space_order,
@@ -1014,6 +1017,7 @@ impl Org {
             inner: Arc::new(Mutex::new(OrgInner {
                 id: catalog.org_id,
                 name: catalog.org_name,
+                decor: catalog.decor,
                 members: HashMap::new(),
                 spaces,
                 space_order,
@@ -1503,6 +1507,25 @@ impl Org {
             m.tx.send(ServerMsg::Org { org: org.clone() });
         }
         Ok(())
+    }
+
+    /// Put a decoration set up across the org's rooms, or take it down (admin
+    /// only), and tell everyone in it. `false` when the requester may not.
+    pub async fn set_decor(&self, member_id: &str, decor: Option<Decor>) -> bool {
+        let mut guard = self.inner.lock().await;
+        if guard.members.get(member_id).map(|m| m.role) != Some(Role::Admin) {
+            return false;
+        }
+        // Write-through first, as in `create_space`.
+        if let Some(s) = &self.store {
+            s.set_decor(&self.id, decor);
+        }
+        guard.decor = decor;
+        let org = guard.org_info();
+        for m in guard.members.values() {
+            m.tx.send(ServerMsg::Org { org: org.clone() });
+        }
+        true
     }
 
     /// Create a new team space (FR-14) for member `id` and broadcast the
@@ -2434,6 +2457,7 @@ mod tests {
         OrgInner {
             id: "org".to_string(),
             name: "Org".to_string(),
+            decor: None,
             members,
             spaces,
             space_order: vec![desc.id.clone()],
@@ -2685,6 +2709,36 @@ mod tests {
             (member.name.as_str(), member.color.as_str(), member.avatar),
             ("Anonymous", DEFAULT_COLOR, None)
         );
+    }
+
+    #[tokio::test]
+    async fn only_an_admin_decorates_the_org() {
+        let org = Org::new("o", "O", None);
+        let mut member = connect(&org, "A", Some("a"), Role::Member).await;
+        let admin = connect(&org, "B", Some("b"), Role::Admin).await;
+
+        assert!(!org.set_decor(&member.id, Some(Decor::Christmas)).await);
+        assert!(org.set_decor(&admin.id, Some(Decor::Christmas)).await);
+        assert!(org.set_decor(&admin.id, None).await);
+
+        let mut seen = Vec::new();
+        while let Ok(msg) = member.rx.try_recv() {
+            if let ServerMsg::Org { org } = msg {
+                seen.push(org.decor);
+            }
+        }
+        assert_eq!(seen, vec![Some(Decor::Christmas), None]);
+
+        // Whoever joins next finds the rooms as they were left.
+        assert!(org.set_decor(&admin.id, Some(Decor::NewYear)).await);
+        let (tx, _rx) = mpsc::channel(8);
+        let welcome = org
+            .join("C".into(), String::new(), None, None, Role::Member, tx)
+            .await;
+        let ServerMsg::Welcome { org: info, .. } = welcome else {
+            unreachable!()
+        };
+        assert_eq!(info.decor, Some(Decor::NewYear));
     }
 
     #[tokio::test]
