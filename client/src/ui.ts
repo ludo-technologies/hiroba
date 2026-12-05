@@ -59,6 +59,8 @@ import type { CameraBackground } from "./background.js";
 import { notesIn, type ReleaseNotes } from "./release-notes.js";
 
 /** Picker order; the first is the default. */
+/** Set once this browser has opened the decorations panel. */
+const LS_DECOR_SEEN = "hiroba_decor_seen";
 const TEAM_LAYOUTS: TeamLayout[] = ["meeting", "desks", "lounge", "cafe"];
 
 // ---------------------------------------------------------------------------
@@ -351,6 +353,7 @@ const elScreenPermClose = $<HTMLButtonElement>("screen-perm-close");
 const elScreenPermOpen = $<HTMLButtonElement>("screen-perm-open");
 const elScreenPermRelaunch = $<HTMLButtonElement>("screen-perm-relaunch");
 const elDecorBtn = $<HTMLButtonElement>("decor-btn");
+const elDecorNew = $<HTMLSpanElement>("decor-new");
 const elDecorPanel = $<HTMLDivElement>("decor-panel");
 const elDecorClose = $<HTMLButtonElement>("decor-close");
 const elDecorChoices = $<HTMLDivElement>("decor-choices");
@@ -2261,6 +2264,14 @@ export class UIManager {
   setDecor(decor: Decor | null | undefined): void {
     elDecorBtn.hidden = decor === undefined;
     this.decor = decor ?? null;
+    this._markDecorNew(decor !== undefined && localStorage.getItem(LS_DECOR_SEEN) === null);
+  }
+
+  /** Point an admin at the decorations until they have opened them once: a
+   *  dot on the gear, and NEW on the menu entry. */
+  private _markDecorNew(fresh: boolean): void {
+    elDecorNew.hidden = !fresh;
+    elAdminMenuBtn.classList.toggle("has-new", fresh);
   }
 
   /** The decorations panel: a thumbnail per set (and one for none); picking
@@ -2284,6 +2295,8 @@ export class UIManager {
     });
     elDecorBtn.addEventListener("click", () => {
       this._setAdminMenuOpen(false);
+      localStorage.setItem(LS_DECOR_SEEN, "1");
+      this._markDecorNew(false);
       elDecorPanel.removeAttribute("hidden");
       for (const c of choices) {
         c.button.setAttribute("aria-checked", String(c.decor === this.decor));

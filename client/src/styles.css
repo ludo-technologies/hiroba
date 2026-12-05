@@ -1131,6 +1131,38 @@ a.hud-pill {
   display: none;
 }
 
+/* Something in the menu is new to this admin: a dot on the gear. */
+.admin-menu-btn.has-new {
+  position: relative;
+}
+
+.admin-menu-btn.has-new::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* …and NEW on the entry itself. */
+.new-chip {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.new-chip[hidden] {
+  display: none;
+}
+
 .admin-menu {
   position: absolute;
   top: calc(100% + 6px);
