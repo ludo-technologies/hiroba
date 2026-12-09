@@ -410,6 +410,18 @@ export function parseAuthDeepLink(url: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * Parse a `hiroba://open` or `hiroba://open/<org slug>` deep link (the "open
+ * in the app" button on the invite page and on the browser build's guest
+ * entry: a member who followed the link has the app, and belongs in it).
+ * Returns the slug, `""` when the link names no org, or null for any other
+ * URL.
+ */
+export function parseOpenDeepLink(url: string): string | null {
+  const m = /^hiroba:\/\/open(?:\/([a-z0-9-]{1,128}))?\/?$/.exec(url.trim());
+  return m ? (m[1] ?? "") : null;
+}
+
 // ---------------------------------------------------------------------------
 // Org membership (multi-org sessions switch by re-issuing the refresh token)
 // ---------------------------------------------------------------------------

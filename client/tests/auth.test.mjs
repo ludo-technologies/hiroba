@@ -30,6 +30,7 @@ import {
   listOrgs,
   loadSession,
   parseAuthDeepLink,
+  parseOpenDeepLink,
   redeemHandoff,
   sanitizeCode,
   saveSession,
@@ -87,6 +88,17 @@ test("parseAuthDeepLink rejects everything else", () => {
   assert.equal(parseAuthDeepLink("hiroba://auth/bad token"), null);
   assert.equal(parseAuthDeepLink("hiroba://auth/a?x=1"), null);
   assert.equal(parseAuthDeepLink(`hiroba://auth/${"a".repeat(129)}`), null);
+});
+
+test("parseOpenDeepLink reads hiroba://open with or without an org", () => {
+  assert.equal(parseOpenDeepLink("hiroba://open"), "");
+  assert.equal(parseOpenDeepLink(" hiroba://open/ "), "");
+  assert.equal(parseOpenDeepLink("hiroba://open/acme-2"), "acme-2");
+  assert.equal(parseOpenDeepLink("hiroba://open/acme-2/"), "acme-2");
+  assert.equal(parseOpenDeepLink("hiroba://auth/aB3_x-9"), null);
+  assert.equal(parseOpenDeepLink("hiroba://open/Acme"), null);
+  assert.equal(parseOpenDeepLink("hiroba://open/a/b"), null);
+  assert.equal(parseOpenDeepLink("hiroba://opener"), null);
 });
 
 // ---------------------------------------------------------------------------

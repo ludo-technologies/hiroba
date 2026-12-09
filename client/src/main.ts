@@ -29,6 +29,7 @@ import { AudioEngine, BackgroundEffectError, inGroupPlace, spatialGain } from ".
 import type { CameraBackground } from "./background.js";
 import {
   BUILT_IN_ENDPOINTS,
+  DESKTOP_APP_FOR_THIS_OS,
   UIManager,
   type InviteEntry,
   type InviteSource,
@@ -50,7 +51,9 @@ import { layoutVideos, type LaidOutVideo } from "./videolayout.js";
 import {
   installedAppInvite,
   inviteFromLocation,
+  openAppIfPreferred,
   returnFromLocation,
+  setPrefersApp,
   startDeepLinkListener,
   webSignInFromLocation,
 } from "./deeplink.js";
@@ -410,8 +413,16 @@ startUpdateChecks(ui);
 
 // Sign-in handoff deep links (hiroba://auth/<code>): the invite page's "open
 // in Hiroba" button, after the invitee signed in and joined there. No-op
-// outside Tauri.
-startDeepLinkListener((code) => void handleHandoff(code, true));
+// outside Tauri. Open links (hiroba://open[/<org>]) come from a member who
+// followed an invite link with the app installed: they carry no session, the
+// app just walks into its office.
+startDeepLinkListener(
+  (code) => void handleHandoff(code, true),
+  (orgSlug) => {
+    openLinkPending = orgSlug;
+    void enterOpenedOrg();
+  },
+);
 
 // Browser guest: the web build opened from an invite link (?invite=…). The
 // invite stands in for a sign-in — `effectiveToken` trades it for a guest
@@ -433,8 +444,13 @@ function guestInvite(): string {
   const member = authSession !== null && authSession.claims.role !== "guest";
   return urlInvite || (member ? "" : installedInvite);
 }
+/** A guest entry a member may have reached with the app installed: a tab
+ *  opened on an invite link of a real org (the demo's link names a page to go
+ *  back to, and has no members). */
+const offerOpenApp = urlInvite !== "" && guestReturnUrl === "";
 // Nobody is signed in yet; `reflectAuthSession` keeps this current from here.
-ui.setGuestMode(urlInvite !== "" || installedInvite !== "");
+ui.setGuestMode(urlInvite !== "" || installedInvite !== "", offerOpenApp);
+if (offerOpenApp && DESKTOP_APP_FOR_THIS_OS) openAppIfPreferred();
 
 // Warm the connections a join will open — auth (`/guest`, session restore)
 // and the signaling host (`/ice`) — while the user is still typing a name.
@@ -752,6 +768,10 @@ async function restoreAuthSession(): Promise<void> {
   if (problem === "network") scheduleRestoreRetry();
   else cancelRestoreRetry();
   enterAtLogin();
+  // An open link that launched the app waited for this; signed out, it has
+  // done all it can by putting the sign-in form on screen.
+  await enterOpenedOrg();
+  openLinkPending = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -789,6 +809,25 @@ function enterAtLogin(): void {
   if (!authSession || !isLive(authSession.claims)) return;
   enterAtLoginPending = false;
   ui.submitJoin();
+}
+
+/** The org an open link (hiroba://open[/<org>], `""` for whichever the session
+ *  is in) asked for and that has yet to be entered. */
+let openLinkPending: string | null = null;
+
+/** Walk into the office an open link pointed at, once a session is in hand:
+ *  the session's own org as it is, another of the account's orgs by switching
+ *  to it. An org the account is not in leaves everything where it was. */
+async function enterOpenedOrg(): Promise<void> {
+  if (openLinkPending === null || !authSession) return;
+  const orgSlug = openLinkPending;
+  openLinkPending = null;
+  if (orgSlug === "" || orgSlug === authSession.claims.org) {
+    if (!session) ui.submitJoin();
+    return;
+  }
+  await syncOrgList();
+  if (orgList.some((o) => o.slug === orgSlug)) await handleSwitchOrg(orgSlug, true);
 }
 
 /** The first signed-in entry on this device turns opening at login on and
@@ -939,7 +978,7 @@ function reflectAuthSession(): void {
     ui.setAuthSession(null);
     ui.setAdminVisible(false);
   }
-  ui.setGuestMode(guestInvite() !== "");
+  ui.setGuestMode(guestInvite() !== "", offerOpenApp);
   // Learn about a billing lock before a join attempt bounces off it (the
   // lock screen carries the fix — the admin's subscribe CTA).
   void syncBillingLock();
@@ -1808,6 +1847,8 @@ async function handleJoin(values: JoinFormValues): Promise<void> {
   // Kept as typed (manual token or none): every connect and ICE refresh
   // resolves the live credential from it via `effectiveToken`.
   lastJoin = values;
+  // Entering as a guest is this browser's pick from here on (see `setPrefersApp`).
+  if (guestInvite() !== "") setPrefersApp(false);
   userLeaving = false;
   reconnectAttempts = 0;
   reconnectState = "idle";

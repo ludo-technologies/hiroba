@@ -838,6 +838,10 @@ a.hud-pill {
   margin: 0 0 14px;
 }
 
+.guest-hint a {
+  color: inherit;
+}
+
 .field[hidden] {
   display: none;
 }

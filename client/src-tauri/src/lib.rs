@@ -187,6 +187,18 @@ pub fn run() {
                     }
                 }
                 app.manage(autostart::LaunchedAtLogin(at_login));
+
+                // A hiroba:// link asks for the app: macOS hands it to the
+                // running process without raising a window the user closed
+                // (hidden, see below). Windows/Linux come through
+                // single-instance above.
+                #[cfg(target_os = "macos")]
+                {
+                    use tauri_plugin_deep_link::DeepLinkExt;
+                    let handle = app.handle().clone();
+                    app.deep_link()
+                        .on_open_url(move |_| show_main_window(&handle));
+                }
             }
 
             // Windows/Linux resolve hiroba:// via a registry/.desktop entry

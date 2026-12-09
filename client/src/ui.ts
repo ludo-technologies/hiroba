@@ -36,6 +36,7 @@ import {
   t,
 } from "./i18n.js";
 import { CODE_LENGTH, inviteLinkUrl, sanitizeCode, type OAuthProvider, type OrgSummary } from "./auth.js";
+import { setPrefersApp } from "./deeplink.js";
 import { CustomSelect, type SelectOption } from "./select.js";
 import { bindOverlayDismiss } from "./overlay.js";
 import {
@@ -188,6 +189,8 @@ const elJoinServer = $<HTMLInputElement>("join-server");
 const elJoinToken = $<HTMLInputElement>("join-token");
 const elJoinAuth = $<HTMLInputElement>("join-auth");
 const elGuestHint = $<HTMLParagraphElement>("guest-hint");
+const elGuestOpenApp = $<HTMLParagraphElement>("guest-open-app");
+const elGuestOpenAppLink = $<HTMLAnchorElement>("guest-open-app-link");
 const elHudGetApp = $<HTMLAnchorElement>("hud-get-app");
 /** Where "get the desktop app" goes when the session has nowhere better: the
  *  site's download section. */
@@ -205,6 +208,8 @@ const APP_FOR_THIS_OS: "desktop" | "install" | null = (() => {
   if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && touch)) return null;
   return /Windows|Macintosh/i.test(ua) ? "desktop" : null;
 })();
+/** There is a desktop app for this OS: a member may already have it. */
+export const DESKTOP_APP_FOR_THIS_OS = APP_FOR_THIS_OS === "desktop";
 const elAuthBlock = $<HTMLDivElement>("auth-block");
 const elAuthActions = $<HTMLDivElement>("auth-actions");
 const elAuthRestoring = $<HTMLDivElement>("auth-restoring");
@@ -1022,6 +1027,8 @@ export class UIManager {
         void this._install();
       });
       this._renderGetApp();
+      // Picking the app is remembered: the next visit tries it unasked.
+      elGuestOpenAppLink.addEventListener("click", () => setPrefersApp(true));
     }
   }
 
@@ -1046,14 +1053,16 @@ export class UIManager {
   }
 
   /** Browser guest entry (web build opened from an invite link): a hint says
-   *  what will happen. */
-  setGuestMode(on: boolean): void {
+   *  what will happen and, with `offerApp`, a member is shown the way into
+   *  the app they already have. */
+  setGuestMode(on: boolean, offerApp: boolean): void {
     if (on) {
       elGuestHint.textContent = t.guestJoinHint;
       elGuestHint.removeAttribute("hidden");
     } else {
       elGuestHint.setAttribute("hidden", "");
     }
+    elGuestOpenApp.hidden = !(on && offerApp && DESKTOP_APP_FOR_THIS_OS);
   }
 
   // -------------------------------------------------------------------------

@@ -267,6 +267,7 @@ const EN = {
 
   // Browser guest (web build opened from an invite link)
   guestJoinHint: "You're joining as a guest from an invite link. Enter a name and you're in.",
+  guestOpenApp: "Already a member? Open the Hiroba app",
   guestGetApp: "Get the desktop app",
   guestInstallApp: "Add to home screen",
   guestBecomeMember: "Become a member and get the app",
@@ -695,6 +696,7 @@ const JA: typeof EN = {
 
   // Browser guest (web build opened from an invite link)
   guestJoinHint: "招待リンクからゲストとして参加します。名前を入れるだけで入室できます。",
+  guestOpenApp: "メンバーの方は Hiroba アプリで開く",
   guestGetApp: "デスクトップ版を入手",
   guestInstallApp: "ホーム画面に追加",
   guestBecomeMember: "メンバーになってアプリを使う",
@@ -1122,6 +1124,7 @@ const ES: typeof EN = {
 
   // Browser guest (web build opened from an invite link)
   guestJoinHint: "Entras con un enlace de invitación, sin cuenta. Escribe un nombre y listo.",
+  guestOpenApp: "¿Ya eres miembro? Abrir la app de Hiroba",
   guestGetApp: "Descargar la app",
   guestInstallApp: "Añadir a la pantalla de inicio",
   guestBecomeMember: "Hazte miembro y usa la app",
@@ -1550,6 +1553,7 @@ const FR: typeof EN = {
 
   // Browser guest (web build opened from an invite link)
   guestJoinHint: "Vous entrez via un lien d'invitation, sans compte. Saisissez un nom et c'est parti.",
+  guestOpenApp: "Déjà membre ? Ouvrir l'application Hiroba",
   guestGetApp: "Télécharger l'app",
   guestInstallApp: "Ajouter à l'écran d'accueil",
   guestBecomeMember: "Devenir membre et utiliser l'app",
@@ -1978,6 +1982,7 @@ const PT: typeof EN = {
 
   // Browser guest (web build opened from an invite link)
   guestJoinHint: "Você está entrando como convidado por um link de convite. Digite um nome e pronto.",
+  guestOpenApp: "Já é membro? Abrir o app do Hiroba",
   guestGetApp: "Baixar o app",
   guestInstallApp: "Adicionar à tela inicial",
   guestBecomeMember: "Vire membro e use o app",
@@ -2409,6 +2414,7 @@ const DE: typeof EN = {
 
   // Browser guest (web build opened from an invite link)
   guestJoinHint: "Du trittst über einen Einladungslink als Gast bei. Gib einen Namen ein, und du bist drin.",
+  guestOpenApp: "Schon Mitglied? Die Hiroba-App öffnen",
   guestGetApp: "Desktop-App holen",
   guestInstallApp: "Zum Startbildschirm hinzufügen",
   guestBecomeMember: "Mitglied werden und die App holen",

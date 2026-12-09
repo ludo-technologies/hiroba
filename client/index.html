@@ -72,6 +72,11 @@
         <!-- Browser guest: the web build opened from an invite link
              (?invite=…). Copy set from ui.ts; hidden otherwise. -->
         <p id="guest-hint" class="auth-hint guest-hint" hidden></p>
+        <!-- A member who followed the link with the app installed: the app
+             takes it from here (hiroba://open, deeplink.ts). -->
+        <p id="guest-open-app" class="auth-hint guest-hint" hidden>
+          <a id="guest-open-app-link" href="hiroba://open" data-i18n="guestOpenApp">Already a member? Open the Hiroba app</a>
+        </p>
         <!-- OAuth login (FR-13 / AUTH_PLAN). Hidden in the browser build unless
              its auth server offers web sign-in (ui.enableWebSignIn); the
              manual token field below stays the fallback there. -->
