@@ -3522,6 +3522,39 @@ a.hud-pill {
   text-align: right;
 }
 
+/* The founder's one optional question, under the invite step. */
+.heard-from {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+
+.heard-from[hidden],
+.heard-from-options[hidden] {
+  display: none;
+}
+
+.heard-from-title {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.heard-from-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.heard-from-options .ghost-btn {
+  font-size: 12px;
+  padding: 6px 12px;
+}
+
 /* Where an invitee who signed in first is sent, on the org-setup step. */
 .org-setup-invited {
   padding-top: 14px;

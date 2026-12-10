@@ -309,6 +309,20 @@
           <p id="invite-setup-status" class="auth-hint" hidden></p>
           <button id="invite-setup-copy" type="button" class="ghost-btn" data-i18n="copyInviteLinkInstead">Copy an invite link instead</button>
           <button id="invite-setup-enter" type="button" class="ghost-btn" data-i18n="inviteSetupEnter">Enter the office</button>
+          <!-- One optional question for the founder; an answer swaps the
+               choices for a thank-you, and the step works the same without one. -->
+          <div id="heard-from" class="heard-from">
+            <p class="heard-from-title" data-i18n="heardFromTitle">How did you hear about Hiroba?</p>
+            <div id="heard-from-options" class="heard-from-options">
+              <button type="button" class="ghost-btn" data-source="search" data-i18n="heardFromSearch">Search</button>
+              <button type="button" class="ghost-btn" data-source="person" data-i18n="heardFromPerson">Someone I know</button>
+              <button type="button" class="ghost-btn" data-source="social" data-i18n="heardFromSocial">Social media</button>
+              <button type="button" class="ghost-btn" data-source="article" data-i18n="heardFromArticle">An article or comparison site</button>
+              <button type="button" class="ghost-btn" data-source="ai" data-i18n="heardFromAi">An AI assistant</button>
+              <button type="button" class="ghost-btn" data-source="other" data-i18n="heardFromOther">Other</button>
+            </div>
+            <p id="heard-from-thanks" class="auth-hint" data-i18n="heardFromThanks" hidden>Thanks, that helps.</p>
+          </div>
         </div>
 
         <!-- Billing lock: the org's trial ended (or its subscription lapsed)

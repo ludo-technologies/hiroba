@@ -352,6 +352,7 @@ const ui = new UIManager(
     onAskToJoin: (orgSlug) => void handleAskToJoin(orgSlug),
     onSendInviteEmails: handleSendInviteEmails,
     onCopyInviteLink: handleCopyInviteLink,
+    onHeardFrom: (source) => void handleHeardFrom(source),
     onOpenInvitePanel: handleOpenInvitePanel,
     onIssueInvite: handleIssueInvite,
     onRevokeInvite: handleRevokeInvite,
@@ -1419,6 +1420,25 @@ async function handleCopyInviteLink(): Promise<void> {
     ui.showToast(t.inviteLinkCopied);
   } catch {
     ui.showError(t.errIssueInvite);
+  }
+}
+
+/** POST /orgs/heard-from: the founder's answer to the invite step's question.
+ *  The thank-you is already showing; a backend that doesn't take the answer
+ *  takes the question away instead. */
+async function handleHeardFrom(source: string): Promise<void> {
+  if (!authSession) return;
+  const resp = await fetch(`${ui.getAuthUrl()}/orgs/heard-from`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${authSession.token}`,
+    },
+    body: JSON.stringify({ source }),
+  }).catch(() => null);
+  if (!resp?.ok) {
+    console.warn("heard-from answer not stored", resp?.status);
+    ui.setHeardFrom("gone");
   }
 }
 

@@ -274,6 +274,9 @@ const elInviteSetupSend = $<HTMLButtonElement>("invite-setup-send");
 const elInviteSetupStatus = $<HTMLParagraphElement>("invite-setup-status");
 const elInviteSetupCopy = $<HTMLButtonElement>("invite-setup-copy");
 const elInviteSetupEnter = $<HTMLButtonElement>("invite-setup-enter");
+const elHeardFrom = $<HTMLDivElement>("heard-from");
+const elHeardFromOptions = $<HTMLDivElement>("heard-from-options");
+const elHeardFromThanks = $<HTMLParagraphElement>("heard-from-thanks");
 const elTrialPill = $<HTMLButtonElement>("trial-pill");
 
 const elBillingLock = $<HTMLDivElement>("billing-lock");
@@ -610,6 +613,8 @@ export interface UICallbacks {
   onSendInviteEmails(emails: string[], role: "member" | "admin", source: InviteSource): void;
   /** Mint a member invite and put its link on the clipboard (invite step). */
   onCopyInviteLink(): void;
+  /** The founder said where they heard of Hiroba (invite step). */
+  onHeardFrom(source: string): void;
   /** Admin opened the invite panel — load the current invite list. */
   onOpenInvitePanel(): void;
   /** Admin issues a new invite with the chosen role. */
@@ -1783,8 +1788,17 @@ export class UIManager {
     elJoinForm.classList.add("invite-setup-mode");
     elInviteSetup.removeAttribute("hidden");
     elJoinError.setAttribute("hidden", "");
+    this.setHeardFrom("asking");
     this._renderInviteSetup();
     if (this.emailInvitesAvailable) elInviteSetupEmails.focus();
+  }
+
+  /** The invite step's question: its choices, the thank-you that replaces
+   *  them once answered, or nothing (a backend that doesn't take answers). */
+  setHeardFrom(state: "asking" | "answered" | "gone"): void {
+    elHeardFrom.toggleAttribute("hidden", state === "gone");
+    elHeardFromOptions.toggleAttribute("hidden", state !== "asking");
+    elHeardFromThanks.toggleAttribute("hidden", state !== "answered");
   }
 
   hideInviteSetup(): void {
@@ -1870,6 +1884,12 @@ export class UIManager {
       this.callbacks.onSendInviteEmails(emails, "member", "setup");
     });
     elInviteSetupCopy.addEventListener("click", () => this.callbacks.onCopyInviteLink());
+    elHeardFromOptions.addEventListener("click", (e) => {
+      const source = (e.target as HTMLElement).closest("button")?.dataset.source;
+      if (!source) return;
+      this.setHeardFrom("answered");
+      this.callbacks.onHeardFrom(source);
+    });
     // Leaving the step is entering the office: the join form still holds the
     // name/color the founder chose, and its submit handler does the rest.
     elInviteSetupEnter.addEventListener("click", () => {
