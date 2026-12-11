@@ -625,6 +625,7 @@ export interface UICallbacks {
   onOpenMembersPanel(): void;
   /** Admin removes a member from the org (frees their seat). */
   onRemoveMember(subject: string): void;
+  onSetMemberRole(subject: string, role: "member" | "admin"): void;
   /** Admin puts a decoration set up across the org's rooms, or takes it down. */
   onSetDecor(decor: Decor | null): void;
   /** Admin renames the org (already trimmed and non-empty). */
@@ -2192,6 +2193,17 @@ export class UIManager {
       li.appendChild(name);
 
       if (!m.isSelf) {
+        const toRole = m.role === "admin" ? "member" : "admin";
+        const setRole = document.createElement("button");
+        setRole.type = "button";
+        setRole.className = "invite-row-copy-btn";
+        setRole.textContent = toRole === "admin" ? t.makeAdmin : t.makeMember;
+        setRole.addEventListener("click", () => {
+          setRole.disabled = true;
+          this.callbacks.onSetMemberRole(m.subject, toRole);
+        });
+        li.appendChild(setRole);
+
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "invite-revoke-btn";

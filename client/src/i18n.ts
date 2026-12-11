@@ -207,6 +207,9 @@ const EN = {
   confirmRemoveMember: "Confirm?",
   errLoadMembers: "Couldn't load members.",
   errRemoveMember: "Couldn't remove that member. Please try again.",
+  makeAdmin: "Make admin",
+  makeMember: "Make member",
+  errSetMemberRole: "Couldn't change that member's role. Please try again.",
 
   // Rename the organization (admin)
   decorTitle: "Decorations",
@@ -644,6 +647,9 @@ const JA: typeof EN = {
   confirmRemoveMember: "本当に削除？",
   errLoadMembers: "メンバーの一覧を取得できませんでした。",
   errRemoveMember: "メンバーを削除できませんでした。もう一度お試しください。",
+  makeAdmin: "管理者にする",
+  makeMember: "メンバーにする",
+  errSetMemberRole: "役割を変更できませんでした。もう一度お試しください。",
 
   // Rename the organization (admin)
   decorTitle: "飾り付け",
@@ -1080,6 +1086,9 @@ const ES: typeof EN = {
   confirmRemoveMember: "¿Confirmar?",
   errLoadMembers: "No se pudieron cargar los miembros.",
   errRemoveMember: "No se pudo quitar a ese miembro. Inténtalo de nuevo.",
+  makeAdmin: "Hacer administrador",
+  makeMember: "Hacer miembro",
+  errSetMemberRole: "No se pudo cambiar el rol de ese miembro. Inténtalo de nuevo.",
 
   // Rename the organization (admin)
   decorTitle: "Decoración",
@@ -1517,6 +1526,9 @@ const FR: typeof EN = {
   confirmRemoveMember: "Confirmer ?",
   errLoadMembers: "Impossible de charger les membres.",
   errRemoveMember: "Impossible de retirer ce membre. Veuillez réessayer.",
+  makeAdmin: "Nommer administrateur",
+  makeMember: "Repasser membre",
+  errSetMemberRole: "Impossible de modifier le rôle de ce membre. Veuillez réessayer.",
 
   // Rename the organization (admin)
   decorTitle: "Décorations",
@@ -1954,6 +1966,9 @@ const PT: typeof EN = {
   confirmRemoveMember: "Confirmar?",
   errLoadMembers: "Não foi possível carregar os membros.",
   errRemoveMember: "Não foi possível remover esse membro. Tente novamente.",
+  makeAdmin: "Tornar administrador",
+  makeMember: "Tornar membro",
+  errSetMemberRole: "Não foi possível alterar a função desse membro. Tente novamente.",
 
   // Rename the organization (admin)
   decorTitle: "Decoração",
@@ -2393,6 +2408,9 @@ const DE: typeof EN = {
   confirmRemoveMember: "Sicher?",
   errLoadMembers: "Die Mitglieder konnten nicht geladen werden.",
   errRemoveMember: "Das Mitglied konnte nicht entfernt werden. Bitte versuch es noch einmal.",
+  makeAdmin: "Zum Admin machen",
+  makeMember: "Zum Mitglied machen",
+  errSetMemberRole: "Die Rolle konnte nicht geändert werden. Bitte versuch es noch einmal.",
 
   // Rename the organization (admin)
   decorTitle: "Dekoration",

@@ -368,6 +368,7 @@ const ui = new UIManager(
     onRoomInset: (inset) => renderer.setInset(inset),
     onOpenMembersPanel: handleOpenMembersPanel,
     onRemoveMember: handleRemoveMember,
+    onSetMemberRole: handleSetMemberRole,
     onSetDecor: (decor) => session?.net.send({ t: "set_decor", decor }),
     onRenameOrg: handleRenameOrg,
     onSendSupport: handleSendSupport,
@@ -1566,6 +1567,26 @@ async function handleRemoveMember(subject: string): Promise<void> {
     if (!resp.ok && resp.status !== 404) throw new Error(t.errRemoveMember);
   } catch {
     ui.showMembersPanelError(t.errRemoveMember);
+  }
+  await refreshMemberList(); // authoritative state either way
+}
+
+/** Make a member an admin, or an admin a member. Their own session shows the
+ *  change once it is refreshed. */
+async function handleSetMemberRole(subject: string, role: "member" | "admin"): Promise<void> {
+  if (!authSession) return;
+  try {
+    const resp = await fetch(`${ui.getAuthUrl()}/members/${encodeURIComponent(subject)}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${authSession.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ role }),
+    });
+    if (!resp.ok) throw new Error(t.errSetMemberRole);
+  } catch {
+    ui.showMembersPanelError(t.errSetMemberRole);
   }
   await refreshMemberList(); // authoritative state either way
 }
