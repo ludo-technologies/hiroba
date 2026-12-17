@@ -35,7 +35,7 @@ import {
   spaceLabel,
   t,
 } from "./i18n.js";
-import { CODE_LENGTH, inviteLinkUrl, sanitizeCode, type OAuthProvider, type OrgSummary } from "./auth.js";
+import { CODE_LENGTH, inviteLinkUrl, openExternal, sanitizeCode, type OAuthProvider, type OrgSummary } from "./auth.js";
 import { setPrefersApp } from "./deeplink.js";
 import { CustomSelect, type SelectOption } from "./select.js";
 import { bindOverlayDismiss } from "./overlay.js";
@@ -189,6 +189,9 @@ const elJoinServer = $<HTMLInputElement>("join-server");
 const elJoinToken = $<HTMLInputElement>("join-token");
 const elJoinAuth = $<HTMLInputElement>("join-auth");
 const elGuestHint = $<HTMLParagraphElement>("guest-hint");
+const elTermsNote = $<HTMLParagraphElement>("terms-note");
+/** The auth server whose accounts hirobaoffice.com's terms apply to. */
+const HOSTED_AUTH_SERVER = "https://auth.hirobaoffice.com";
 const elGuestOpenApp = $<HTMLParagraphElement>("guest-open-app");
 const elGuestOpenAppLink = $<HTMLAnchorElement>("guest-open-app-link");
 const elHudGetApp = $<HTMLAnchorElement>("hud-get-app");
@@ -1024,6 +1027,16 @@ export class UIManager {
     // it (enableWebSignIn). Under Tauri a stored session may still be on its
     // way in, so the sign-in buttons wait rather than greet a signed-in user
     // with a login form.
+    elJoinAuth.addEventListener("input", () => this._renderTermsNote());
+    // The webview cannot leave the app: the terms open in the OS browser.
+    if (this.tauri) {
+      for (const a of elTermsNote.querySelectorAll("a")) {
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          void openExternal(a.href);
+        });
+      }
+    }
     if (this.tauri) this.setAuthRestoring(true);
     else {
       elAuthBlock.setAttribute("hidden", "");
@@ -1069,6 +1082,14 @@ export class UIManager {
       elGuestHint.setAttribute("hidden", "");
     }
     elGuestOpenApp.hidden = !(on && offerApp && DESKTOP_APP_FOR_THIS_OS);
+    this._renderTermsNote();
+  }
+
+  /** The terms line under the enter button: on the hosted service, to someone
+   *  with no session (about to sign in, or entering as a guest). A self-hosted
+   *  server has its own terms, or none. */
+  private _renderTermsNote(): void {
+    elTermsNote.hidden = this.getAuthUrl() !== HOSTED_AUTH_SERVER || this.lastAuth !== null || !elAuthRestoring.hidden;
   }
 
   // -------------------------------------------------------------------------
@@ -1335,11 +1356,13 @@ export class UIManager {
   setAuthRestoring(active: boolean): void {
     if (!active) {
       elAuthRestoring.setAttribute("hidden", "");
+      this._renderTermsNote();
       return;
     }
     elAuthRestoring.removeAttribute("hidden");
     elAuthActions.setAttribute("hidden", "");
     elAuthSession.setAttribute("hidden", "");
+    this._renderTermsNote();
   }
 
   /** Reflect the signed-in state: chip with name/org, or the login buttons. */
@@ -1360,6 +1383,7 @@ export class UIManager {
       // Signing out mid-code-entry would otherwise leave a stale code step.
       this.showEmailStep();
     }
+    this._renderTermsNote();
   }
 
   /**

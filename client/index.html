@@ -250,6 +250,9 @@
         <button id="join-btn" type="submit">
           <span class="btn-label" data-i18n="enter">Enter Hiroba</span>
         </button>
+        <!-- Hosted service only, to someone about to sign in or enter as a
+             guest (ui.ts _renderTermsNote). -->
+        <p id="terms-note" class="auth-hint terms-note" hidden><span data-i18n="termsNoteLead">By continuing, you agree to the </span><a href="https://hirobaoffice.com/terms" target="_blank" rel="noopener noreferrer" data-i18n="termsLink">Terms of Service</a><span data-i18n="termsNoteAnd"> and </span><a href="https://hirobaoffice.com/privacy" target="_blank" rel="noopener noreferrer" data-i18n="privacyLink">Privacy Policy</a><span data-i18n="termsNoteTail">.</span></p>
 
         <!-- Org setup step: shown after a first sign-in by someone who belongs
              to no org, in place of the form body (the user must name their org

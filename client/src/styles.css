@@ -842,6 +842,14 @@ a.hud-pill {
   color: inherit;
 }
 
+.terms-note {
+  margin-top: 12px;
+}
+
+.terms-note a {
+  color: inherit;
+}
+
 .field[hidden] {
   display: none;
 }
