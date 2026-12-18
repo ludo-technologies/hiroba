@@ -1831,7 +1831,7 @@ a.hud-pill {
 
 /* The library's shelves: one row per file, newest first. A list to browse,
    so the card is wider and taller than the other panels'. */
-.files-card {
+.invite-card.files-card {
   width: min(640px, 100%);
 }
 
