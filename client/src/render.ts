@@ -834,6 +834,25 @@ export class Renderer {
     return false;
   }
 
+  /** Is the pointer on a bookshelf of a library? (The lobby's is furniture.) */
+  shelfAtScreen(clientX: number, clientY: number): boolean {
+    const { space, plan } = this;
+    if (!space || !plan || space.layout !== "library") return false;
+    const p = this._canvasPx(clientX, clientY);
+    const V = this._view(space);
+    // A shelf is tall: the pointer is on it when, at some height of the
+    // shelf, it un-projects onto the shelf's footprint.
+    for (let z = 0; z <= SHELF_H; z += 4) {
+      const w = this._toWorldAt(p.x, p.y, z, V);
+      for (const it of plan.items) {
+        if (it.kind === "shelf" && w.x >= it.x && w.x <= it.x + it.w && w.y >= it.y - 3 && w.y <= it.y + it.h + 3) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /** Highlight a pageable peer under the pointer, or clear the hover ring. */
   setPageHover(peerId: string | null): void {
     if (this.pageHoverId === peerId) return;
@@ -1725,6 +1744,7 @@ function decorate(plan: FloorPlan, decor: Decor): void {
 }
 
 /** Surface heights, world units. */
+const SHELF_H = 92;
 const DESK_H = 42;
 const COUNTER_H = 48;
 const LOW_TABLE_H = 24;
@@ -3836,8 +3856,7 @@ function drawShelf(
   it: Extract<FloorItem, { kind: "shelf" }>,
   pal: Palette,
 ): void {
-  const sh = 92;
-  isoBox(ctx, V, it.x, it.y, it.w, it.h, 0, sh, pal.walnut, pal.walnutSide, pal.walnutDark, "rgba(60,38,18,0.35)");
+  isoBox(ctx, V, it.x, it.y, it.w, it.h, 0, SHELF_H, pal.walnut, pal.walnutSide, pal.walnutDark, "rgba(60,38,18,0.35)");
   // Two shelves of books on the +x face.
   const colors = ["#8a5a4a", "#5d6f8a", "#b89a4a", "#6f8a5a", "#8a6a8a", "#c47a55", "#4f6b7a", "#a3553f"];
   const wide = it.w > it.h;

@@ -612,6 +612,12 @@ function joinsCall(id: string): boolean {
   return session.roster.get(id)?.status === "in_call";
 }
 
+/** Whether client px (x, y) is on a shelf that opens: on a server that
+ *  takes no attachments the shelves are furniture. */
+function onShelf(x: number, y: number): boolean {
+  return ui.takesFiles && renderer.shelfAtScreen(x, y);
+}
+
 /** A click (or tap) on the floor at client px (x, y). */
 function pressFloor(x: number, y: number): void {
   if (!session) return;
@@ -629,6 +635,12 @@ function pressFloor(x: number, y: number): void {
   // The board opens the chat from wherever we stand; no walk needed.
   if (renderer.boardAtScreen(x, y)) {
     setChatOpen(true, false, true);
+    return;
+  }
+
+  // A library's shelves hold what every room's chat has attached.
+  if (onShelf(x, y)) {
+    session.net.send({ t: "list_files" });
     return;
   }
 
@@ -692,7 +704,10 @@ canvas.addEventListener("pointermove", (e) => {
     return;
   }
 
-  canvas.classList.toggle("can-read", !!renderer.boardAtScreen(e.clientX, e.clientY));
+  canvas.classList.toggle(
+    "can-read",
+    renderer.boardAtScreen(e.clientX, e.clientY) || onShelf(e.clientX, e.clientY),
+  );
 
   const seat = renderer.seatAtScreen(e.clientX, e.clientY);
   renderer.setSeatHover(seat);
@@ -2731,6 +2746,7 @@ function bindServerMessages(net: HirobaNet): void {
   });
 
   net.on("attachments", (e) => ui.setChatFiles(filesUrl(), e.detail));
+  net.on("files", (e) => ui.showFiles(e.detail.files, spaceName));
 
   net.on("notes", (e) => {
     // A broadcast from the space we just left can still be in flight.

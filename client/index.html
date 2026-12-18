@@ -700,6 +700,17 @@
       </div>
     </div>
 
+    <!-- The library's shelves: every attachment in the chats we may read. -->
+    <div id="files-panel" class="overlay" hidden>
+      <div class="card invite-card" role="dialog" aria-modal="true" aria-labelledby="files-title">
+        <header class="invite-head">
+          <span id="files-title" class="invite-title" data-i18n="filesTitle">Files</span>
+          <button id="files-close" type="button" class="ghost-btn" data-i18n="closePanel">Close</button>
+        </header>
+        <ul id="files-list"></ul>
+      </div>
+    </div>
+
     <!-- Rename the organization (admin). -->
     <div id="rename-org-panel" class="overlay" hidden>
       <div class="card invite-card" role="dialog" aria-modal="true" aria-labelledby="rename-org-title">

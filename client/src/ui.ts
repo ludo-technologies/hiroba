@@ -19,6 +19,7 @@ import {
   REACTIONS,
   type Decor,
   type FileInfo,
+  type ShelvedFile,
   type NoteInfo,
   type Reaction,
   type SpaceDescriptor,
@@ -368,6 +369,9 @@ const elDecorNew = $<HTMLSpanElement>("decor-new");
 const elDecorPanel = $<HTMLDivElement>("decor-panel");
 const elDecorClose = $<HTMLButtonElement>("decor-close");
 const elDecorChoices = $<HTMLDivElement>("decor-choices");
+const elFilesPanel = $<HTMLDivElement>("files-panel");
+const elFilesClose = $<HTMLButtonElement>("files-close");
+const elFilesList = $<HTMLUListElement>("files-list");
 const elRenameOrgBtn = $<HTMLButtonElement>("rename-org-btn");
 const elRenameOrgPanel = $<HTMLDivElement>("rename-org-panel");
 const elRenameOrgClose = $<HTMLButtonElement>("rename-org-close");
@@ -1014,6 +1018,7 @@ export class UIManager {
     this._bindInvitePanel();
     this._bindMembersPanel();
     this._bindDecor();
+    this._bindFiles();
     this._bindRenameOrg();
     this._bindSupport();
     this._bindHud();
@@ -2373,6 +2378,12 @@ export class UIManager {
     bindOverlayDismiss(elDecorPanel, hide);
   }
 
+  private _bindFiles(): void {
+    const hide = () => elFilesPanel.setAttribute("hidden", "");
+    elFilesClose.addEventListener("click", hide);
+    bindOverlayDismiss(elFilesPanel, hide);
+  }
+
   private _bindRenameOrg(): void {
     elRenameOrgBtn.addEventListener("click", () => {
       this._setAdminMenuOpen(false);
@@ -3227,6 +3238,49 @@ export class UIManager {
     elChatForm.classList.toggle("is-sending", sending);
     elChatStaged.classList.toggle("is-sending", sending);
     for (const el of [elChatInput, elChatSend, elChatAttach]) el.disabled = sending;
+  }
+
+  /** Whether this server takes attachments. */
+  get takesFiles(): boolean {
+    return this.chatLimits !== null;
+  }
+
+  /** Open the library's shelves on `files` (newest first): each a link that
+   *  opens the file outside the app, with where and when it was posted. */
+  showFiles(files: ShelvedFile[], spaceName: (spaceId: string) => string): void {
+    elFilesList.replaceChildren();
+    if (files.length === 0) {
+      const li = document.createElement("li");
+      li.className = "chat-empty";
+      li.textContent = t.filesEmpty;
+      elFilesList.appendChild(li);
+    }
+    for (const file of files) {
+      const url = `${this.chatFilesUrl}/${file.id}`;
+      const a = document.createElement("a");
+      a.className = "shelf-file";
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      if (INLINE_IMAGES.has(file.mime)) {
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = "";
+        img.loading = "lazy";
+        a.appendChild(img);
+      }
+      const name = document.createElement("span");
+      name.className = "chat-file-name";
+      name.textContent = file.name;
+      const meta = document.createElement("span");
+      meta.className = "shelf-file-meta";
+      meta.textContent = [spaceName(file.spaceId), file.by, dayLabel(file.ts), fileSize(file.size)].join(" · ");
+      a.append(name, meta);
+      const li = document.createElement("li");
+      li.appendChild(a);
+      elFilesList.appendChild(li);
+    }
+    elFilesPanel.removeAttribute("hidden");
   }
 
   /** One attachment of a message: an image shows and opens at full size, any

@@ -326,6 +326,11 @@ export interface SignalMsg {
   data: SignalData;
 }
 
+/** Ask for the org's attachments (answered with `files`). */
+export interface ListFilesMsg {
+  t: "list_files";
+}
+
 /** Wave at a member anywhere in the org — a greeting, no call. */
 export interface WaveMsg {
   t: "wave";
@@ -392,6 +397,7 @@ export type ClientMsg =
   | SetStatusMsg
   | SetProfileMsg
   | SignalMsg
+  | ListFilesMsg
   | WaveMsg
   | PageMsg
   | PageAcceptMsg
@@ -460,6 +466,23 @@ export interface NotesMsg {
   /** We may `react` (we have an account). A server from before reactions
    *  sends none. */
   canReact?: boolean;
+}
+
+/** An attachment on the library's shelves: the file, and the message that
+ *  carries it. */
+export interface ShelvedFile extends FileInfo {
+  spaceId: string;
+  /** Who posted it, by the name they had then. */
+  by: string;
+  /** Unix seconds. */
+  ts: number;
+}
+
+/** Answer to `list_files`: every attachment in the chats we may read, newest
+ *  first. */
+export interface FilesMsg {
+  t: "files";
+  files: ShelvedFile[];
 }
 
 /** The server takes chat attachments, within these limits. Follows `welcome`;
@@ -670,6 +693,7 @@ export type ServerMsg =
   | OrgMsg
   | NotesMsg
   | AttachmentsMsg
+  | FilesMsg
   | PresenceMsg
   | PresenceLeftMsg
   | SpaceJoinedMsg
