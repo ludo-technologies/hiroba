@@ -1033,14 +1033,17 @@ export class UIManager {
     // way in, so the sign-in buttons wait rather than greet a signed-in user
     // with a login form.
     elJoinAuth.addEventListener("input", () => this._renderTermsNote());
-    // The webview cannot leave the app: the terms open in the OS browser.
+    // The webview cannot leave the app, and without a handler it drops a
+    // link that asks for a new window: every such link (the terms, a URL in
+    // a chat message, an attachment) opens in the OS browser instead.
     if (this.tauri) {
-      for (const a of elTermsNote.querySelectorAll("a")) {
-        a.addEventListener("click", (e) => {
-          e.preventDefault();
-          void openExternal(a.href);
-        });
-      }
+      document.addEventListener("click", (e) => {
+        if (!(e.target instanceof Element)) return;
+        const a = e.target.closest<HTMLAnchorElement>('a[target="_blank"]');
+        if (!a) return;
+        e.preventDefault();
+        void openExternal(a.href);
+      });
     }
     if (this.tauri) this.setAuthRestoring(true);
     else {
