@@ -124,8 +124,8 @@ Used in `welcome.spaces`, `welcome.space`, and `spaces` broadcasts:
 ```
 `kind` is `"lobby"` or `"team"`. `meetingRoom` is present on the lobby only
 (§Space configuration — "Meeting room"). A team space carries `layout` — its
-floor plan, one of `"meeting"`, `"desks"`, `"lounge"`, `"cafe"`, fixed at
-creation. It changes only furniture and seats, never radii or capacity. The
+floor plan, one of `"meeting"`, `"desks"`, `"lounge"`, `"cafe"`, `"library"`,
+fixed at creation. It changes only furniture and seats, never radii or capacity. The
 lobby has no `layout`.
 
 A team space may also carry `locked: true` — entering it takes a knock (see
@@ -195,8 +195,12 @@ same shape and rules as in the roster descriptor.
 ### `hello` — authenticate and join the org (first message a client sends)
 ```json
 { "t": "hello", "token": "…opaque session token…", "name": "Aoi", "color": "#4f9dde",
-  "avatar": "data:image/webp;base64,…" }
+  "avatar": "data:image/webp;base64,…", "layouts": ["library"] }
 ```
+`layouts` names the layouts this client draws beyond the first four (`meeting`,
+`desks`, `lounge`, `cafe`). A team space in any other layout is described as
+`"meeting"` to a client that did not name it. Unknown names are ignored.
+
 `token` is optional for self-host guests. `name`/`color`/`avatar` are optional
 overrides of the profile/defaults. `avatar` is a user-uploaded profile photo as
 a `data:image/(png|jpeg|webp);base64,` URL; the server drops it silently unless

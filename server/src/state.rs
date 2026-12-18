@@ -197,6 +197,8 @@ pub struct Member {
     pub color: String,
     /// User-uploaded avatar (validated `data:image/...;base64,` URL), if any.
     pub avatar: Option<String>,
+    /// The layouts the client named in `hello` ([`TeamLayout::needs_naming`]).
+    pub layouts: Vec<TeamLayout>,
     /// The token's `sub` — what makes a note "mine" across reconnects.
     pub sub: Option<String>,
     pub role: Role,
@@ -404,11 +406,14 @@ fn can_delete(desc: &SpaceDescriptor, member: &Member) -> bool {
     desc.kind == SpaceKind::Team && (member.role == Role::Admin || owns(desc, member))
 }
 
-/// `desc` as `member` is shown it.
+/// `desc` as `member` is shown it: a layout their client did not name is a
+/// meeting room to them.
 fn view(desc: &SpaceDescriptor, member: &Member) -> SpaceDescriptor {
+    let drawn = |l: &TeamLayout| !l.needs_naming() || member.layouts.contains(l);
     SpaceDescriptor {
         mine: owns(desc, member),
         removable: can_delete(desc, member),
+        layout: desc.layout.map(|l| if drawn(&l) { l } else { TeamLayout::Meeting }),
         ..desc.clone()
     }
 }
@@ -1051,6 +1056,7 @@ impl Org {
         name: String,
         color: String,
         avatar: Option<String>,
+        layouts: Vec<TeamLayout>,
         sub: Option<String>,
         role: Role,
         tx: impl Into<Outbox>,
@@ -1099,6 +1105,7 @@ impl Org {
             name: name.clone(),
             color: color.clone(),
             avatar,
+            layouts,
             sub,
             role,
             last_note_at: None,
@@ -2344,7 +2351,7 @@ mod tests {
     async fn joined(org: &Org, name: &str, cap: usize) -> (String, mpsc::Receiver<ServerMsg>) {
         let (tx, rx) = mpsc::channel(cap);
         let welcome = org
-            .join(name.into(), "#ffffff".into(), None, None, Role::Member, tx)
+            .join(name.into(), "#ffffff".into(), None, Vec::new(), None, Role::Member, tx)
             .await;
         let ServerMsg::Welcome { id, .. } = welcome else {
             panic!("join answers with welcome");
@@ -2424,6 +2431,7 @@ mod tests {
                     name: format!("m{i}"),
                     color: DEFAULT_COLOR.to_string(),
                     avatar: None,
+                    layouts: Vec::new(),
                     sub: None,
                     role: Role::Member,
                     last_note_at: None,
@@ -2557,6 +2565,7 @@ mod tests {
                 name.to_string(),
                 String::new(),
                 None,
+                Vec::new(),
                 sub.map(str::to_string),
                 role,
                 tx,
@@ -2733,7 +2742,7 @@ mod tests {
         assert!(org.set_decor(&admin.id, Some(Decor::NewYear)).await);
         let (tx, _rx) = mpsc::channel(8);
         let welcome = org
-            .join("C".into(), String::new(), None, None, Role::Member, tx)
+            .join("C".into(), String::new(), None, Vec::new(), None, Role::Member, tx)
             .await;
         let ServerMsg::Welcome { org: info, .. } = welcome else {
             unreachable!()
@@ -2773,7 +2782,7 @@ mod tests {
         // Whoever joins next is welcomed into the renamed org.
         let (tx, _rx) = mpsc::channel(8);
         let welcome = org
-            .join("C".into(), String::new(), None, None, Role::Member, tx)
+            .join("C".into(), String::new(), None, Vec::new(), None, Role::Member, tx)
             .await;
         let ServerMsg::Welcome { org: info, .. } = welcome else {
             unreachable!()
@@ -3018,6 +3027,7 @@ mod tests {
                 "Aoi".into(),
                 String::new(),
                 None,
+                Vec::new(),
                 Some("u".into()),
                 Role::Member,
                 out.clone(),
@@ -3044,6 +3054,7 @@ mod tests {
             "Bo".into(),
             String::new(),
             None,
+            Vec::new(),
             Some("v".into()),
             Role::Member,
             other.clone(),
@@ -3331,6 +3342,45 @@ mod tests {
                 CreateSpaceOutcome::Forbidden
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_library_is_a_meeting_room_to_a_client_that_did_not_name_it() {
+        let org = Org::new("o", "O", None);
+        let mut old = connect(&org, "Old", Some("a"), Role::Member).await;
+        let (tx, mut rx) = mpsc::channel(8);
+        org.join(
+            "New".into(),
+            String::new(),
+            None,
+            vec![TeamLayout::Library],
+            Some("b".into()),
+            Role::Member,
+            tx,
+        )
+        .await;
+        org.create_space(&old.id, "Archive".into(), TeamLayout::Library, false)
+            .await;
+
+        let layout = |msgs: Vec<ServerMsg>| {
+            msgs.into_iter()
+                .rev()
+                .find_map(|m| match m {
+                    ServerMsg::Spaces { spaces } => Some(spaces),
+                    _ => None,
+                })
+                .unwrap()
+                .into_iter()
+                .find(|s| s.name == "Archive")
+                .unwrap()
+                .layout
+        };
+        assert_eq!(layout(old.drain()), Some(TeamLayout::Meeting));
+        let mut new = Vec::new();
+        while let Ok(m) = rx.try_recv() {
+            new.push(m);
+        }
+        assert_eq!(layout(new), Some(TeamLayout::Library));
     }
 
     #[tokio::test]

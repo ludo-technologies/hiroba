@@ -71,6 +71,7 @@ pub enum TeamLayout {
     Desks,
     Lounge,
     Cafe,
+    Library,
 }
 
 impl TeamLayout {
@@ -80,13 +81,21 @@ impl TeamLayout {
             Self::Desks => "desks",
             Self::Lounge => "lounge",
             Self::Cafe => "cafe",
+            Self::Library => "library",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Meeting, Self::Desks, Self::Lounge, Self::Cafe]
+        [Self::Meeting, Self::Desks, Self::Lounge, Self::Cafe, Self::Library]
             .into_iter()
             .find(|l| l.as_str() == s)
+    }
+
+    /// Whether a client has to name this layout in `hello.layouts` to be
+    /// sent it. Clients from before it cannot draw a room in a layout they
+    /// do not know, so they are shown a meeting room instead.
+    pub fn needs_naming(self) -> bool {
+        matches!(self, Self::Library)
     }
 }
 
@@ -399,6 +408,11 @@ pub enum ClientMsg {
         /// User-uploaded avatar as a small `data:image/...;base64,` URL.
         #[serde(default)]
         avatar: Option<String>,
+        /// The layouts this client draws beyond the first four (see
+        /// [`TeamLayout::needs_naming`]). Names the server does not know
+        /// are ignored.
+        #[serde(default)]
+        layouts: Vec<String>,
     },
 
     /// Switch the active space.

@@ -102,7 +102,7 @@ mod tests {
         // Same underlying org: a member joined via one handle is visible via the
         // other (they share state).
         let (tx, _rx) = mpsc::channel::<ServerMsg>(8);
-        a1.join("Aoi".into(), "#fff".into(), None, None, Role::Member, tx)
+        a1.join("Aoi".into(), "#fff".into(), None, Vec::new(), None, Role::Member, tx)
             .await;
         // The second handle sees the member in its tick snapshot.
         let ticks = a2.tick_snapshot().await;
@@ -117,7 +117,7 @@ mod tests {
         let globex = reg.get_or_create("globex", "Globex").await;
 
         let (tx, _rx) = mpsc::channel::<ServerMsg>(8);
-        acme.join("Aoi".into(), "#fff".into(), None, None, Role::Member, tx)
+        acme.join("Aoi".into(), "#fff".into(), None, Vec::new(), None, Role::Member, tx)
             .await;
 
         // Globex must not observe Acme's member anywhere (NFR-12).
@@ -151,6 +151,7 @@ mod tests {
                 "Aoi".into(),
                 "#fff".into(),
                 None,
+                Vec::new(),
                 Some("u".into()),
                 Role::Member,
                 tx,
@@ -177,7 +178,7 @@ mod tests {
         let org2 = reg2.get_or_create("ludo", "IgnoredName").await;
         let (tx, _rx) = mpsc::channel::<ServerMsg>(8);
         let welcome = org2
-            .join("Aoi".into(), "#ffffff".into(), None, None, Role::Member, tx)
+            .join("Aoi".into(), "#ffffff".into(), None, Vec::new(), None, Role::Member, tx)
             .await;
         match welcome {
             ServerMsg::Welcome { org, spaces, .. } => {

@@ -31,7 +31,7 @@ use crate::auth::{Auth, Role};
 use crate::beacon::GuestBeacon;
 use crate::files::{Files, MAX_FILES_PER_NOTE, MAX_FILE_BYTES};
 use crate::outbox::Outbox;
-use crate::protocol::{ClientMsg, ServerMsg};
+use crate::protocol::{ClientMsg, ServerMsg, TeamLayout};
 use crate::proximity;
 use crate::registry::OrgRegistry;
 use crate::state::{
@@ -102,7 +102,8 @@ pub async fn handle_ws(
                         name,
                         color,
                         avatar,
-                    }) => return Some((token, name, color, avatar)),
+                        layouts,
+                    }) => return Some((token, name, color, avatar, layouts)),
                     Ok(_) => debug!("ignoring pre-hello message"),
                     Err(e) => debug!("parse error before hello: {e}"),
                 },
@@ -111,7 +112,7 @@ pub async fn handle_ws(
         }
     })
     .await;
-    let Ok(Some((token, name, color, avatar))) = hello else {
+    let Ok(Some((token, name, color, avatar, layouts))) = hello else {
         return; // no hello in time, or gone before one
     };
 
@@ -169,6 +170,7 @@ pub async fn handle_ws(
             name,
             color,
             avatar,
+            layouts.iter().filter_map(|l| TeamLayout::parse(l)).collect(),
             identity.sub.clone(),
             identity.role,
             outbox.clone(),
