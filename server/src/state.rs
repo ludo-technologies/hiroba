@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 use crate::auth::Role;
 use crate::outbox::Outbox;
 use crate::protocol::{
-    Decor, FileInfo, NoteInfo, OrgInfo, PeerInfo, PeerPos, Reaction, ReactionInfo, Rect, RosterMember, ServerMsg,
+    Decor, FileInfo, NoteInfo, OrgInfo, PeerInfo, PeerPos, Reaction, ReactionInfo, Rect, RosterMember, ServerMsg, ShelvedFile,
     SpaceDescriptor, SpaceKind, Status, TeamLayout,
 };
 use crate::proximity;
@@ -1676,6 +1676,39 @@ impl Org {
     // -----------------------------------------------------------------------
     // Chat (one per space)
     // -----------------------------------------------------------------------
+
+    /// Send `id` the attachments of every chat they may read — the space
+    /// they are in, and each one they could walk into without a knock —
+    /// newest first.
+    pub async fn send_files(&self, id: &str) {
+        let guard = self.inner.lock().await;
+        let Some(m) = guard.members.get(id) else {
+            return;
+        };
+        let mut shelved: Vec<(u64, ShelvedFile)> = guard
+            .spaces
+            .iter()
+            .filter(|(sid, s)| !s.desc.locked || **sid == m.space_id || guard.walks_in(id, sid))
+            .flat_map(|(sid, s)| {
+                s.notes.iter().flat_map(move |n| {
+                    n.files.iter().map(move |f| {
+                        let file = ShelvedFile {
+                            file: f.clone(),
+                            space_id: sid.clone(),
+                            by: n.author_name.clone(),
+                            ts: n.ts,
+                        };
+                        (n.id, file)
+                    })
+                })
+            })
+            .collect();
+        // Note ids are posting order; a message's files keep their own.
+        shelved.sort_by_key(|(note, _)| std::cmp::Reverse(*note));
+        m.tx.send(ServerMsg::Files {
+            files: shelved.into_iter().map(|(_, f)| f).collect(),
+        });
+    }
 
     /// Send `id` the board of the space they are in.
     pub async fn send_notes(&self, id: &str) {
@@ -3342,6 +3375,44 @@ mod tests {
                 CreateSpaceOutcome::Forbidden
             );
         }
+    }
+
+    #[tokio::test]
+    async fn the_shelves_hold_the_files_of_every_chat_the_asker_may_read() {
+        let org = Org::new("o", "O", None);
+        let mut owner = connect(&org, "A", Some("a"), Role::Member).await;
+        let mut other = connect(&org, "B", Some("b"), Role::Member).await;
+        attach(&org, &owner, "", &["lobby1"]).await;
+        let room = create(&org, &owner, "Private", true).await;
+        org.enter_space(&owner.id, &room).await;
+        attach(&org, &owner, "", &["locked1", "locked2"]).await;
+        org.enter_space(&owner.id, "dev").await;
+
+        let shelves = |msgs: Vec<ServerMsg>| {
+            msgs.into_iter()
+                .find_map(|m| match m {
+                    ServerMsg::Files { files } => Some(files),
+                    _ => None,
+                })
+                .unwrap()
+                .into_iter()
+                .map(|f| (f.file.id, f.space_id, f.by))
+                .collect::<Vec<_>>()
+        };
+        let lobby1 = ("lobby1".to_string(), "lobby".to_string(), "A".to_string());
+        // Newest message first, its files in their own order.
+        org.send_files(&owner.id).await;
+        assert_eq!(
+            shelves(owner.drain()),
+            [
+                ("locked1".to_string(), room.clone(), "A".to_string()),
+                ("locked2".to_string(), room.clone(), "A".to_string()),
+                lobby1.clone(),
+            ]
+        );
+        // A locked room's chat is for those who get in without a knock.
+        org.send_files(&other.id).await;
+        assert_eq!(shelves(other.drain()), [lobby1]);
     }
 
     #[tokio::test]

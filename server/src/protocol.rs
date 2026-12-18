@@ -338,6 +338,19 @@ pub struct FileInfo {
     pub size: u64,
 }
 
+/// An attachment on the library's shelves (`files`): the file, and the
+/// message that carries it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ShelvedFile {
+    #[serde(flatten)]
+    pub file: FileInfo,
+    #[serde(rename = "spaceId")]
+    pub space_id: String,
+    /// Who posted it, by the name they had then.
+    pub by: String,
+    pub ts: u64,
+}
+
 /// One message in a space's chat, as seen by one recipient. The author's
 /// `sub` never goes on the wire: `mine` says whether it is the recipient's,
 /// and `removable` whether they may delete it (author or admin).
@@ -497,6 +510,9 @@ pub enum ClientMsg {
         /// Opaque SDP / ICE payload; server relays verbatim.
         data: Value,
     },
+
+    /// Ask for the org's attachments (answered with `files`).
+    ListFiles,
 
     /// Wave at a member anywhere in the org — a greeting, no call.
     Wave { to: String },
@@ -701,6 +717,10 @@ pub enum ServerMsg {
         #[serde(rename = "canReact")]
         can_react: bool,
     },
+
+    /// Answer to `list_files`: every attachment in the chats the recipient
+    /// may read, newest first.
+    Files { files: Vec<ShelvedFile> },
 
     /// This server takes attachments (`HIROBA_FILES`), within these limits.
     /// Sent once, right after `welcome`.

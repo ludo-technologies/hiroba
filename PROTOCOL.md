@@ -307,6 +307,12 @@ Allowed for the message's author (same token `sub`) and for an `admin`; anyone
 else gets `error` code `forbidden`. An `id` that is no longer in the chat is not
 an error: the requester is re-sent `notes`. On success `notes` goes to the space.
 
+### `list_files` — ask for the org's attachments
+```json
+{ "t": "list_files" }
+```
+Answered with `files`, to the requester only.
+
 ### `react` — add or take back a reaction on a message in the current space's chat
 ```json
 { "t": "react", "id": 12, "emoji": "👍" }
@@ -600,6 +606,17 @@ Sent once, right after `welcome`, by a server that stores files
 `maxPerNote` the most `post_note.files` may name. A client that never receives
 one MUST NOT offer attaching; messages may still carry `files` from when the
 server did.
+
+### `files` — the org's attachments
+```json
+{ "t": "files", "files": [
+  { "id": "9f…", "name": "plan.pdf", "mime": "application/pdf", "size": 48213,
+    "spaceId": "dev", "by": "Aoi", "ts": 1766000000 } ] }
+```
+Answer to `list_files`: every attachment in the chats the recipient may read
+(the space they are in, and each one they would enter without a knock), newest
+message first. `by` is the author's name when they posted, `ts` the message's
+time. Not pushed: a client asks again to see what changed.
 
 ### `presence` — org roster upsert (a member joined or changed)
 ```json
