@@ -62,7 +62,7 @@ import { notesIn, type ReleaseNotes } from "./release-notes.js";
 /** Picker order; the first is the default. */
 /** Set once this browser has opened the decorations panel. */
 const LS_DECOR_SEEN = "hiroba_decor_seen";
-const TEAM_LAYOUTS: TeamLayout[] = ["meeting", "desks", "lounge", "cafe"];
+const TEAM_LAYOUTS: TeamLayout[] = ["meeting", "desks", "lounge", "cafe", "library"];
 
 // ---------------------------------------------------------------------------
 // LocalStorage keys

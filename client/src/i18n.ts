@@ -400,7 +400,7 @@ const EN = {
   teamName: "Team name",
   layoutLabel: "Layout",
   layoutHint: "↑↓ to choose · Enter to create",
-  layoutNames: { meeting: "Meeting", desks: "Desks", lounge: "Lounge", cafe: "Café" },
+  layoutNames: { meeting: "Meeting", desks: "Desks", lounge: "Lounge", cafe: "Café", library: "Library" },
   teamTitle: (name: string) => `${name} (team)`,
   // Built-in space display names (keyed by the server's stable space id).
   spaceLobby: "Lobby",
@@ -844,7 +844,7 @@ const JA: typeof EN = {
   teamName: "チーム名",
   layoutLabel: "レイアウト",
   layoutHint: "↑↓で選択・Enterで作成",
-  layoutNames: { meeting: "会議室", desks: "作業部屋", lounge: "ラウンジ", cafe: "カフェ" },
+  layoutNames: { meeting: "会議室", desks: "作業部屋", lounge: "ラウンジ", cafe: "カフェ", library: "資料室" },
   teamTitle: (name: string) => `${name}(チーム)`,
   // Built-in space display names (keyed by the server's stable space id).
   spaceLobby: "ロビー",
@@ -1288,7 +1288,7 @@ const ES: typeof EN = {
   teamName: "Nombre del equipo",
   layoutLabel: "Distribución",
   layoutHint: "↑↓ para elegir · Enter para crear",
-  layoutNames: { meeting: "Reunión", desks: "Escritorios", lounge: "Salón", cafe: "Café" },
+  layoutNames: { meeting: "Reunión", desks: "Escritorios", lounge: "Salón", cafe: "Café", library: "Biblioteca" },
   teamTitle: (name: string) => `${name} (equipo)`,
   // Built-in space display names (keyed by the server's stable space id).
   spaceLobby: "Vestíbulo",
@@ -1733,7 +1733,7 @@ const FR: typeof EN = {
   teamName: "Nom de l'équipe",
   layoutLabel: "Disposition",
   layoutHint: "↑↓ pour choisir · Entrée pour créer",
-  layoutNames: { meeting: "Réunion", desks: "Bureaux", lounge: "Salon", cafe: "Café" },
+  layoutNames: { meeting: "Réunion", desks: "Bureaux", lounge: "Salon", cafe: "Café", library: "Bibliothèque" },
   teamTitle: (name: string) => `${name} (équipe)`,
   // Built-in space display names (keyed by the server's stable space id).
   spaceLobby: "Hall",
@@ -2178,7 +2178,7 @@ const PT: typeof EN = {
   teamName: "Nome da equipe",
   layoutLabel: "Layout",
   layoutHint: "↑↓ para escolher · Enter para criar",
-  layoutNames: { meeting: "Reunião", desks: "Mesas", lounge: "Lounge", cafe: "Café" },
+  layoutNames: { meeting: "Reunião", desks: "Mesas", lounge: "Lounge", cafe: "Café", library: "Biblioteca" },
   teamTitle: (name: string) => `${name} (equipe)`,
   // Built-in space display names (keyed by the server's stable space id).
   spaceLobby: "Saguão",
@@ -2626,7 +2626,7 @@ const DE: typeof EN = {
   teamName: "Teamname",
   layoutLabel: "Layout",
   layoutHint: "↑↓ zum Auswählen · Enter zum Erstellen",
-  layoutNames: { meeting: "Besprechung", desks: "Schreibtische", lounge: "Lounge", cafe: "Café" },
+  layoutNames: { meeting: "Besprechung", desks: "Schreibtische", lounge: "Lounge", cafe: "Café", library: "Bibliothek" },
   teamTitle: (name: string) => `${name} (Team)`,
   // Built-in space display names (keyed by the server's stable space id).
   spaceLobby: "Lobby",

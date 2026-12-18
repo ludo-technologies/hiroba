@@ -376,6 +376,7 @@ const RUG_FOCUS = "#d8b7a6"; // dusty rose
 const RUG_MEET = "#b8c8d2"; // slate — the team meeting room's rug
 const RUG_LOUNGE = "#bfcbae"; // sage
 const RUG_CAFE = "#e2c893"; // straw
+const RUG_LIBRARY = "#b9b4cc"; // heather
 const RUG_COMMONS = "#d7c2a4"; // jute
 const TREE_SKIRT = "#c2594b"; // the Christmas tree's red skirt
 
@@ -1876,6 +1877,7 @@ const TEAM_FLOORS: Record<TeamLayout, (space: SpaceDescriptor) => FloorPlan> = {
   desks: buildDesksFloor,
   lounge: buildLoungeFloor,
   cafe: buildCafeFloor,
+  library: buildLibraryFloor,
 };
 
 /** Team stools read a touch larger than the lobby's. */
@@ -2022,6 +2024,49 @@ function buildCafeFloor(space: SpaceDescriptor): FloorPlan {
 
   // The counter, between two mugs.
   return teamPlan(space, items, seats, { x: 0.45 * W, y: 0.455 * H, z: COUNTER_H });
+}
+
+/** Bookshelves along the far wall, a stack to walk behind and a reading
+ *  table: the room for what should be found again. */
+function buildLibraryFloor(space: SpaceDescriptor): FloorPlan {
+  const W = space.width;
+  const H = space.height;
+  const items: FloorItem[] = [];
+  const seats: Seat[] = [];
+  const sr = TEAM_STOOL_R * W;
+  const sd = 0.04 * H;
+
+  // Against the far wall, where the other rooms have windows.
+  for (const x of [0.34, 0.65]) items.push({ kind: "shelf", x: x * W, y: 0.006 * H, w: 0.29 * W, h: sd });
+  // A stack standing free, spines towards the room.
+  items.push({ kind: "shelf", x: 0.6 * W, y: 0.34 * H, w: 0.32 * W, h: sd });
+
+  // An armchair under the window.
+  items.push({ kind: "couch", x: 0.06 * W, y: 0.38 * H, w: 0.09 * W, h: 0.13 * H, back: "left" });
+  seats.push({ x: 0.105 * W, y: 0.445 * H, hitR: seatHitR(sr * 1.1) });
+  items.push({ kind: "floorLamp", x: 0.09 * W, y: 0.57 * H });
+
+  // The reading table, three a side.
+  const tx = 0.26 * W;
+  const ty = 0.62 * H;
+  const tw = 0.34 * W;
+  const th = 0.1 * H;
+  items.push({ kind: "rug", x: 0.2 * W, y: 0.5 * H, w: 0.46 * W, h: 0.36 * H, color: RUG_LIBRARY });
+  items.push({ kind: "table", x: tx, y: ty, w: tw, h: th, round: false, tone: "oak", top: DESK_H });
+  items.push({ kind: "deskLamp", x: tx + tw * 0.1, y: ty + th * 0.5, z: DESK_H });
+  items.push({ kind: "deskLamp", x: tx + tw * 0.9, y: ty + th * 0.5, z: DESK_H });
+  items.push({ kind: "book", x: tx + tw * 0.28, y: ty + th * 0.2, w: 0.035 * W, h: 0.04 * H, color: "#5d6f8a", z: DESK_H });
+  items.push({ kind: "book", x: tx + tw * 0.62, y: ty + th * 0.4, w: 0.03 * W, h: 0.035 * H, color: "#7a5f8a", z: DESK_H });
+  for (const cx of [0.2, 0.5, 0.8]) {
+    pushStool(items, seats, tx + tw * cx, ty - 0.07 * H, sr, -Math.PI / 2);
+    pushStool(items, seats, tx + tw * cx, ty + th + 0.08 * H, sr, Math.PI / 2);
+  }
+  pushPlants(items, space, [[0.9, 0.88, "palm"], [0.76, 0.62, "bush"]]);
+
+  // The middle of the table, between the books. The shelves take the far
+  // wall, so the only window is the one in the left wall.
+  const plan = teamPlan(space, items, seats, { x: tx + tw * 0.48, y: ty + th * 0.55, z: DESK_H });
+  return { ...plan, windows: plan.windows.filter((w) => w.wall === "left") };
 }
 
 // ---------------------------------------------------------------------------
@@ -3783,7 +3828,8 @@ function drawMachine(
   ctx.fill();
 }
 
-/** A bookshelf against the left wall, spines showing on its front. */
+/** A bookshelf, spines showing on its front: the long side that faces the
+ *  room (+x against the left wall, +y along the far wall or standing free). */
 function drawShelf(
   ctx: CanvasRenderingContext2D,
   V: View,
@@ -3794,19 +3840,18 @@ function drawShelf(
   isoBox(ctx, V, it.x, it.y, it.w, it.h, 0, sh, pal.walnut, pal.walnutSide, pal.walnutDark, "rgba(60,38,18,0.35)");
   // Two shelves of books on the +x face.
   const colors = ["#8a5a4a", "#5d6f8a", "#b89a4a", "#6f8a5a", "#8a6a8a", "#c47a55", "#4f6b7a", "#a3553f"];
+  const wide = it.w > it.h;
+  const [from, to] = wide ? [it.x, it.x + it.w] : [it.y, it.y + it.h];
+  const front = (along: number, z: number) =>
+    wide ? pt(V, along, it.y + it.h, z) : pt(V, it.x + it.w, along, z);
   for (const [row, z0] of [[0, 8], [1, 50]] as const) {
-    let along = it.y + 3;
+    let along = from + 3;
     let i = 0;
-    while (along < it.y + it.h - 4) {
-      const bw = 5 + 4 * hash01(i * 7 + row * 13);
+    while (along < to - 4) {
+      const bw = Math.min(5 + 4 * hash01(i * 7 + row * 13), to - 3 - along);
       const bh = 26 + 10 * hash01(i * 3 + row);
       ctx.fillStyle = mulHex(colors[(i + row * 3) % colors.length], pal.tint);
-      poly(ctx, [
-        pt(V, it.x + it.w, along, z0),
-        pt(V, it.x + it.w, along + bw, z0),
-        pt(V, it.x + it.w, along + bw, z0 + bh),
-        pt(V, it.x + it.w, along, z0 + bh),
-      ]);
+      poly(ctx, [front(along, z0), front(along + bw, z0), front(along + bw, z0 + bh), front(along, z0 + bh)]);
       ctx.fill();
       along += bw + 1;
       i++;

@@ -42,7 +42,11 @@ export type SpaceKind = "lobby" | "team";
 
 /** A team space's floor plan, fixed at creation. Furniture only — radii and
  *  capacity are the same for every layout. */
-export type TeamLayout = "meeting" | "desks" | "lounge" | "cafe";
+export type TeamLayout = "meeting" | "desks" | "lounge" | "cafe" | "library";
+
+/** Layouts from after the first four. A server sends one only to a client
+ *  whose `hello` names it; everyone else is shown a meeting room. */
+export const NAMED_LAYOUTS: TeamLayout[] = ["library"];
 
 /**
  * Effective member status (server-computed).
@@ -187,6 +191,8 @@ export interface HelloMsg {
   color?: string;
   /** Uploaded avatar as a small `data:image/...;base64,` URL. */
   avatar?: string;
+  /** `NAMED_LAYOUTS`: the later layouts this client draws. */
+  layouts?: TeamLayout[];
 }
 
 /** Switch the active space. */

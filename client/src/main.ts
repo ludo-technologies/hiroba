@@ -109,6 +109,7 @@ import {
   type TeamLayout,
   type VideoKind,
   type WelcomeMsg,
+  NAMED_LAYOUTS,
 } from "./protocol.js";
 
 // ---------------------------------------------------------------------------
@@ -1864,6 +1865,7 @@ function openConnection(values: JoinFormValues, signal: AbortSignal): Promise<{ 
           name: values.name,
           color: values.color,
           avatar: values.avatar || undefined,
+          layouts: NAMED_LAYOUTS,
         });
       })
       .catch(fail);
