@@ -179,6 +179,7 @@ class FakePC {
     this.localDescription = null;
     this.closed = false;
     this._listeners = {};
+    this.transceivers = [];
   }
   addEventListener(type, cb) {
     (this._listeners[type] ||= []).push(cb);
@@ -188,16 +189,30 @@ class FakePC {
   }
   addTrack(track) {
     (this.added ||= []).push(track);
+    // Before the first answer, a vacant sender can be claimed by another
+    // source of the same kind (a microphone after screen audio, for example).
+    const vacant = this.transceivers.find((t) =>
+      t.currentDirection === null && t.kind === track.kind && !t.sender.track
+    );
+    if (vacant) {
+      vacant.sender.track = track;
+      return vacant.sender;
+    }
     // Like the real thing, a sender always comes back, carrying the track.
     const sender = FakePC.makeSender?.() ?? plainSender();
     sender.track = track;
+    this.transceivers.push({ sender, kind: track.kind, currentDirection: "sendonly" });
     return sender;
   }
   removeTrack(sender) {
     (this.removed ||= []).push(sender.track);
+    sender.track = null;
   }
   getTransceivers() {
-    return [];
+    return this.transceivers;
+  }
+  get sending() {
+    return this.transceivers.map((t) => t.sender.track);
   }
   close() {
     this.closed = true;
@@ -998,7 +1013,8 @@ test("the camera stays on through a screen share, and both reach a peer that sho
   eng.stopScreenShare();
   assert.equal(screen.track.stopped, true);
   assert.equal(eng.isCameraOn, true, "stopping the share left the camera on");
-  assert.deepEqual(pc.removed, [screen.track]);
+  await tick();
+  assert.deepEqual(pc.sending, [camera.track, null]);
   assert.deepEqual(signals.at(-1), {
     kind: "video-mode",
     mode: "camera",
@@ -1270,8 +1286,47 @@ test("a screen share with the picker's sound sends it to the call under the scre
   assert.deepEqual(pc.added, [capture.track, capture.audio], "the screen, then its sound");
 
   eng.stopScreenShare();
-  assert.deepEqual(new Set(pc.removed), new Set([capture.track, capture.audio]), "both senders are taken off");
+  await tick();
+  assert.deepEqual(pc.sending, [null, null], "neither sender carries a track");
   assert.ok(capture.audio.stopped, "the audio capture is released");
+});
+
+test("restarting a share reuses the negotiated video and sound, even across a silent share", async () => {
+  const { eng, pc, signals } = await inCall(true);
+  await eng.toggleMute();
+  const mic = FakeMic.lastTrack;
+  const first = await shareScreen(eng, true);
+  const label = signals.at(-1);
+  eng.stopScreenShare();
+  assert.ok(first.track.stopped && first.audio.stopped);
+  assert.equal(signals.at(-1).mode, null);
+
+  const silent = await shareScreen(eng);
+  await tick();
+  assert.deepEqual(signals.at(-1), label);
+  assert.deepEqual(pc.sending, [mic, silent.track, null]);
+
+  silent.track.end(); // stop from the OS instead of the app
+  const next = await shareScreen(eng, true);
+  first.track.end(); // a late notification from the original share
+  await tick();
+  assert.deepEqual(signals.at(-1), label);
+  assert.deepEqual(pc.sending, [mic, next.track, next.audio]);
+  assert.equal(pc.removed, undefined, "no renegotiation of the screen or its sound");
+});
+
+test("a share stopped before the first answer cannot take over the camera and mic on restart", async () => {
+  const { eng, pc } = await inCall(true);
+  await shareScreen(eng, true);
+  for (const t of pc.getTransceivers()) t.currentDirection = null;
+  eng.stopScreenShare();
+  await tick();
+
+  await eng.toggleMute();
+  const camera = await startCamera(eng);
+  const next = await shareScreen(eng, true);
+  await tick();
+  assert.deepEqual(pc.sending, [camera.track, FakeMic.lastTrack, next.track, next.audio]);
 });
 
 test("a peer on an older version gets the screen without its sound, and the sound once it says two-videos", async () => {
@@ -1360,7 +1415,8 @@ test("the sound follows the screen beside the camera, and leaves with the screen
   assert.equal(pc.removed, undefined, "the camera stays");
 
   eng.stopScreenShare();
-  assert.deepEqual(new Set(pc.removed), new Set([capture.track, capture.audio]), "both go when the share does");
+  await tick();
+  assert.deepEqual(pc.sending, [camera.track, null, null], "only the camera stays");
   assert.equal(eng.isCameraOn, true);
 });
 

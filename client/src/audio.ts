@@ -161,6 +161,17 @@ interface ScreenAudio {
 // Internal per-peer state
 // ---------------------------------------------------------------------------
 
+type VideoSlot = VideoKind | "screenAudio";
+
+/** The requested track, not sender.track: a previous replaceTrack may still
+ *  be in flight. Null keeps the negotiated sender idle until the next start. */
+interface VideoSender {
+  transceiver: RTCRtpTransceiver;
+  track: MediaStreamTrack | null;
+  /** Serialise replaceTrack and setParameters on this sender only. */
+  update: Promise<void>;
+}
+
 interface PeerConn {
   id: string;
   pc: RTCPeerConnection;
@@ -175,8 +186,6 @@ interface PeerConn {
   ignoreOffer: boolean;
   /** Candidates received before remoteDescription is set; flushed after. */
   pendingCandidates: RTCIceCandidateInit[];
-  /** Tail of the video-sender update chain — see {@link _queueVideoUpdate}. */
-  videoUpdate: Promise<void>;
   // --- Web Audio nodes for the remote stream (null until `track` fires) ---
   source: MediaStreamAudioSourceNode | null;
   gainNode: GainNode | null;
@@ -194,10 +203,8 @@ interface PeerConn {
   level: number;
   /** Sender for our microphone on this link — see {@link _syncMicSenders}. */
   audioSender: RTCRtpSender | null;
-  /** Senders carrying our screen and our camera to this peer, if any. */
-  videoSenders: Record<VideoKind, RTCRtpSender | null>;
-  /** Sender carrying our screen share's audio to this peer, if any. */
-  screenAudioSender: RTCRtpSender | null;
+  /** One sender per video and one for the screen's sound, allocated on first use. */
+  videoSenders: Record<VideoSlot, VideoSender | null>;
   /** The peer's screen-share audio, while they send one. */
   screenAudio: ScreenAudio | null;
   /** Whether the peer said it shows a screen and a camera at once ("two-videos"),
@@ -669,7 +676,7 @@ export class AudioEngine {
         // Labels the peer's outgoing video (screen vs camera); track events
         // alone can't tell them apart. May arrive before or after the tracks.
         // It is also the only reliable notice that a video stopped: the
-        // peer's `removeTrack()` leaves our receiver's track *muted*, not
+        // peer's `replaceTrack(null)` leaves our receiver's track *muted*, not
         // "ended" (that fires on transceiver stop / close), so waiting for
         // the track event would pin their frozen last frame — or a black
         // rectangle — in the viewer for the rest of the call. The cached
@@ -994,8 +1001,7 @@ export class AudioEngine {
    * Start sharing the user's screen/window: to the call while one is live,
    * otherwise to the group place we stand in (see VideoScope). The browser
    * picker must be launched from a user gesture, so UI calls this directly
-   * from the share button. Adding/removing the video track relies on the same
-   * perfect-negotiation path as mic changes. The camera, if on, stays on.
+   * from the share button. The camera, if on, stays on.
    */
   async startScreenShare(): Promise<void> {
     if (this.isScreenSharing) return;
@@ -1043,7 +1049,9 @@ export class AudioEngine {
         }
       }
       this._startVideo("screen", stream, track, endAudio);
-      track.addEventListener("ended", () => this.stopScreenShare(), { once: true });
+      track.addEventListener("ended", () => {
+        if (this.videos.screen.live?.track === track) this.stopScreenShare();
+      }, { once: true });
     } finally {
       this._finishVideoAcquire("screen", epoch);
     }
@@ -1116,7 +1124,7 @@ export class AudioEngine {
     });
   }
 
-  /** Stop local screen sharing and renegotiate every live peer connection.
+  /** Stop local screen sharing for every peer.
    *  Also cancels a share that is still in the picker — the caller (hang-up,
    *  last page ending) means "no screen share", and by then the engine may
    *  have no way to reach the capture once it lands. */
@@ -1243,7 +1251,7 @@ export class AudioEngine {
     this.cameraSource = null;
   }
 
-  /** Stop the local camera and renegotiate every live peer connection.
+  /** Stop the local camera for every peer.
    *  Cancels an in-flight acquisition too — see {@link stopScreenShare}. */
   stopCamera(): void {
     this._endVideo("camera");
@@ -1265,17 +1273,6 @@ export class AudioEngine {
     const previousTrack = video.live?.track;
     video.live = { stream, track, endAudio };
 
-    for (const entry of this.peers.values()) {
-      const sender = entry.videoSenders[kind];
-      if (!sender) continue;
-      this._queueVideoUpdate(entry, async () => {
-        if (entry.videoSenders[kind] !== sender || video.live?.track !== track) return;
-        await sender.replaceTrack(track);
-        if (entry.videoSenders[kind] !== sender || video.live?.track !== track) return;
-        await this._applyVideoEncoding(sender, kind);
-      });
-    }
-
     // A background swap keeps the raw camera running under the new track.
     if (
       previousTrack &&
@@ -1286,7 +1283,6 @@ export class AudioEngine {
       previousTrack.stop();
     }
     this.onLocalVideo?.(true);
-    // Adds a sender for everyone in the audience who has none yet.
     this._syncVideoLinks();
   }
 
@@ -1339,28 +1335,30 @@ export class AudioEngine {
   }
 
   /**
-   * Give this peer a sender for each live video it is in the audience of, and
-   * take away the rest — then tell it which is which. A peer that shows a
-   * single video (see PeerConn.twoVideos) gets the first of them only.
+   * Send each video this peer is in the audience of, then label the active
+   * ones. A peer that shows a single video gets the first of them only and
+   * no screen audio: it would mistake the screen's sound for our voice.
    */
   private _syncVideoSenders(entry: PeerConn): void {
-    const wanted = VIDEO_KINDS.filter((kind) => {
-      const video = this.videos[kind];
-      return video.live !== null && this._videoAudience(entry, video.scope);
-    });
-    if (!entry.twoVideos) wanted.splice(1);
     let changed = false;
+    let sending = false;
     for (const kind of VIDEO_KINDS) {
-      const done = wanted.includes(kind) ? this._addVideoTrack(entry, kind) : this._removeVideoTrack(entry, kind);
-      changed ||= done;
+      const { live, scope } = this.videos[kind];
+      const track = live && (!sending || entry.twoVideos) && this._videoAudience(entry, scope) ? live.track : null;
+      if (this._syncVideoTrack(entry, kind, track)) changed = true;
+      if (track) sending = true;
     }
-    this._syncScreenAudioSender(entry);
+    const { screen, camera } = entry.videoSenders;
+    const sound = entry.twoVideos && screen?.track ? this.videos.screen.live?.stream.getAudioTracks()[0] : null;
+    this._syncVideoTrack(entry, "screenAudio", sound ?? null);
     if (!changed) return;
-    const tag = (kind: VideoKind): string | null => (entry.videoSenders[kind] ? this.videos[kind].tag.id : null);
     this.sendSignal?.(entry.id, {
       kind: "video-mode",
-      mode: VIDEO_KINDS.find((kind) => entry.videoSenders[kind]) ?? null,
-      streams: { screen: tag("screen"), camera: tag("camera") },
+      mode: screen?.track ? "screen" : camera?.track ? "camera" : null,
+      streams: {
+        screen: screen?.track ? this.videos.screen.tag.id : null,
+        camera: camera?.track ? this.videos.camera.tag.id : null,
+      },
     });
   }
 
@@ -1423,15 +1421,13 @@ export class AudioEngine {
       makingOffer: false,
       ignoreOffer: false,
       pendingCandidates: [],
-      videoUpdate: Promise.resolve(),
       source: null,
       gainNode: null,
       analyser: null,
       sink: null,
       level: 0,
       audioSender: null,
-      videoSenders: { screen: null, camera: null },
-      screenAudioSender: null,
+      videoSenders: { screen: null, camera: null, screenAudio: null },
       screenAudio: null,
       twoVideos: false,
       remoteVideoStreams: new Map(),
@@ -1530,40 +1526,58 @@ export class AudioEngine {
     return Promise.all(swaps).then(() => undefined);
   }
 
-  /** Start sending the live `kind` video to this peer. Returns whether a
-   *  sender was added. */
-  private _addVideoTrack(entry: PeerConn, kind: VideoKind): boolean {
-    const video = this.videos[kind];
-    if (!video.live || entry.videoSenders[kind]) return false;
-    const { track } = video.live;
-    try {
-      const sender = entry.pc.addTrack(track, video.tag);
-      entry.videoSenders[kind] = sender;
-      this._preferVideoCodecs(entry, sender);
-      this._queueVideoUpdate(entry, async () => {
-        if (entry.videoSenders[kind] !== sender || video.live?.track !== track) return;
-        await this._applyVideoEncoding(sender, kind);
-      });
-      return true;
-    } catch (err) {
-      console.error("[audio] add video track error:", err);
-      return false;
-    }
-  }
-
   /**
-   * Run a change to a peer's video sender after whatever change is already in
-   * flight for it. replaceTrack and setParameters are both async and neither
-   * queues: two quick background changes would otherwise let the older call
-   * finish last (the new track with stale encoder settings) or fail
-   * setParameters' transaction check outright. Each update re-checks
-   * that its sender and track are still current before touching anything, so
-   * a superseded switch is dropped rather than replayed.
+   * Negotiate each slot once. removeTrack + addTrack would leave a new SDP
+   * media section behind on every restart, eventually exceeding the relay's
+   * message limit. Instead, detach the track and reuse the sender (and stream
+   * id) next time. Returns whether the slot switched on or off.
    */
-  private _queueVideoUpdate(entry: PeerConn, update: () => Promise<void>): void {
-    entry.videoUpdate = entry.videoUpdate.then(update).catch((err) => {
+  private _syncVideoTrack(entry: PeerConn, slot: VideoSlot, track: MediaStreamTrack | null): boolean {
+    const previous = entry.videoSenders[slot];
+    if ((previous?.track ?? null) === track) return false;
+
+    // A single-video receiver labels whichever track arrived last. It needs
+    // a new track event when the screen gives way to the camera or vice versa.
+    // Also release a sender stopped before its first answer: addTrack can
+    // still claim it for a different source (e.g. the mic) while it is idle.
+    if (previous && !track) {
+      const { currentDirection, sender } = previous.transceiver;
+      if (!entry.twoVideos || (currentDirection !== "sendonly" && currentDirection !== "sendrecv")) {
+        entry.pc.removeTrack(sender);
+        entry.videoSenders[slot] = null;
+        return true;
+      }
+    }
+
+    let transceiver = previous?.transceiver;
+    if (!transceiver) {
+      const video = this.videos[slot === "screenAudio" ? "screen" : slot];
+      let sender: RTCRtpSender;
+      try {
+        sender = entry.pc.addTrack(track!, video.tag);
+      } catch (err) {
+        console.error("[audio] add video track error:", slot, err);
+        return false;
+      }
+      transceiver = entry.pc.getTransceivers().find((t) => t.sender === sender)!;
+      if (slot !== "screenAudio") this._preferVideoCodecs(transceiver);
+    }
+    const { sender } = transceiver;
+    const next = { transceiver, track, update: previous?.update ?? Promise.resolve() };
+    entry.videoSenders[slot] = next;
+
+    // Skip a switch superseded while the previous one was in flight. Each
+    // sender starts its own encoding setup before the offer is generated.
+    next.update = next.update.then(async () => {
+      if (entry.videoSenders[slot] !== next) return;
+      if (previous) await sender.replaceTrack(track);
+      if (!track || entry.videoSenders[slot] !== next) return;
+      if (slot === "screenAudio") await this._applyScreenAudioEncoding(sender);
+      else await this._applyVideoEncoding(sender, slot);
+    }).catch((err) => {
       console.error("[audio] video sender update error:", err);
     });
+    return !previous?.track || !track;
   }
 
   /**
@@ -1572,10 +1586,9 @@ export class AudioEngine {
    * smears fine detail at any bitrate. Takes effect at the next negotiation,
    * which addTrack triggers anyway.
    */
-  private _preferVideoCodecs(entry: PeerConn, sender: RTCRtpSender): void {
-    const transceiver = entry.pc.getTransceivers().find((t) => t.sender === sender);
+  private _preferVideoCodecs(transceiver: RTCRtpTransceiver): void {
     const capabilities = RTCRtpSender.getCapabilities("video");
-    if (!transceiver || !capabilities) return;
+    if (!capabilities) return;
     const rank = (c: RTCRtpCodec): number =>
       c.mimeType === "video/VP9" ? 0 : c.mimeType === "video/AV1" ? 1 : 2;
     transceiver.setCodecPreferences([...capabilities.codecs].sort((a, b) => rank(a) - rank(b)));
@@ -1607,35 +1620,6 @@ export class AudioEngine {
     }
   }
 
-  /**
-   * Send the screen's audio to this peer alongside its screen video, under
-   * the same stream, while the share has one; take it away with the video.
-   * Only to a peer of this generation (it said "two-videos"): an older one
-   * takes the first audio track it gets for the voice and keeps it as the
-   * only one, so a screen's sound would leave it deaf to our microphone.
-   */
-  private _syncScreenAudioSender(entry: PeerConn): void {
-    const screen = this.videos.screen;
-    const track =
-      entry.twoVideos && entry.videoSenders.screen ? (screen.live?.stream.getAudioTracks()[0] ?? null) : null;
-    if (track && !entry.screenAudioSender) {
-      try {
-        const sender = entry.pc.addTrack(track, screen.tag);
-        entry.screenAudioSender = sender;
-        void this._applyScreenAudioEncoding(sender);
-      } catch (err) {
-        console.error("[audio] add screen audio track error:", err);
-      }
-    } else if (!track && entry.screenAudioSender) {
-      try {
-        entry.pc.removeTrack(entry.screenAudioSender);
-      } catch {
-        /* PC may already be closed. */
-      }
-      entry.screenAudioSender = null;
-    }
-  }
-
   /** Raise the Opus cap for a screen's audio (see SCREEN_AUDIO_MAX_BITRATE). */
   private async _applyScreenAudioEncoding(sender: RTCRtpSender): Promise<void> {
     const params = sender.getParameters();
@@ -1645,20 +1629,6 @@ export class AudioEngine {
     } catch (err) {
       console.error("[audio] setParameters (screen audio) error:", err);
     }
-  }
-
-  /** Stop sending the `kind` video to this peer. Returns whether a sender
-   *  was removed. */
-  private _removeVideoTrack(entry: PeerConn, kind: VideoKind): boolean {
-    const sender = entry.videoSenders[kind];
-    if (!sender) return false;
-    try {
-      entry.pc.removeTrack(sender);
-    } catch {
-      /* PC may already be closed. */
-    }
-    entry.videoSenders[kind] = null;
-    return true;
   }
 
   /** Add any buffered ICE candidates now that the remote description is set. */
@@ -2030,8 +2000,7 @@ export class AudioEngine {
     entry.sink = null;
     entry.level = 0;
     entry.audioSender = null;
-    entry.videoSenders = { screen: null, camera: null };
-    entry.screenAudioSender = null;
+    entry.videoSenders = { screen: null, camera: null, screenAudio: null };
     try {
       entry.pc.close();
     } catch { /* already closed */ }

@@ -890,9 +890,9 @@ Produced and consumed only by clients; opaque to the server. Convention:
   "streams": { "screen": "<stream id>" | null, "camera": "<stream id>" | null } }
 { "kind": "two-videos" }
 ```
-`video-mode` labels the sender's outgoing video (screen share vs. camera) —
-sent alongside `addTrack`/`removeTrack` renegotiation, since a bare WebRTC
-`track` event can't tell the two apart. A sender can have both on at once:
+`video-mode` labels the sender's outgoing video (screen share vs. camera).
+It is sent on start and stop, including when `replaceTrack` reuses a
+negotiated sender and no new `track` event fires. Both videos can be on at once:
 `streams` gives the id of the media stream each one arrives under (`null` =
 that video is off).
 

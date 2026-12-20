@@ -747,9 +747,8 @@ export interface CandidateData {
 /** What a video shows: someone's screen share, or their camera. */
 export type VideoKind = "screen" | "camera";
 
-/** Which of the sender's outgoing videos is which. Sent alongside track
- *  add/remove so the receiver can label the panel — WebRTC track events alone
- *  can't distinguish screen-share from camera. */
+/** Which of the sender's outgoing videos is which. Sent on start and stop:
+ *  a reused sender need not fire another WebRTC track event. */
 export interface VideoModeData {
   kind: "video-mode";
   /** What the first video is (the screen when both are on), null when none
