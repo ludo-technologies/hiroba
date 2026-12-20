@@ -204,9 +204,8 @@ interface PeerConn {
    *  and so plays a screen's sound. One that has not gets a single video —
    *  the screen when both are on — and no screen audio. */
   twoVideos: boolean;
-  /** Remote video streams from this peer by id, kept from the moment their
-   *  track arrives. */
-  remoteVideoStreams: Map<string, MediaStream>;
+  /** A restart can deliver a new track under the very same stream object. */
+  remoteVideoStreams: Map<string, { stream: MediaStream; track: MediaStreamTrack }>;
   /** The stream whose track arrived last — the one a peer that sends a single
    *  video means by its "video-mode". */
   latestRemoteVideo: string | null;
@@ -1783,13 +1782,14 @@ export class AudioEngine {
     stream: MediaStream,
     track: MediaStreamTrack,
   ): void {
-    entry.remoteVideoStreams.set(stream.id, stream);
+    const video = { stream, track };
+    entry.remoteVideoStreams.set(stream.id, video);
     entry.latestRemoteVideo = stream.id;
     this._notifyRemoteVideo(entry);
     track.addEventListener(
       "ended",
       () => {
-        if (entry.remoteVideoStreams.get(stream.id) !== stream) return;
+        if (entry.remoteVideoStreams.get(stream.id) !== video) return;
         entry.remoteVideoStreams.delete(stream.id);
         this._notifyRemoteVideo(entry);
       },
@@ -1806,7 +1806,11 @@ export class AudioEngine {
       // A peer on a version that sends a single video names no streams: its
       // mode is for the one that arrived last.
       const id = label.streams ? label.streams[kind] : label.mode === kind ? entry.latestRemoteVideo : null;
-      return id === null ? null : (entry.remoteVideoStreams.get(id) ?? null);
+      if (id === null) return null;
+      // A peer using removeTrack can send the next label while the cached
+      // stream is still empty. Wait for its new track before opening the panel.
+      const video = entry.remoteVideoStreams.get(id);
+      return video && video.stream.getVideoTracks().includes(video.track) ? video.stream : null;
     };
     this.onRemoteVideo?.(entry.id, { screen: of("screen"), camera: of("camera") });
   }

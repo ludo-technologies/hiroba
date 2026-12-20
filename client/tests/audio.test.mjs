@@ -115,6 +115,9 @@ class FakeMediaStream {
   addTrack(track) {
     this._tracks.push(track);
   }
+  removeTrack(track) {
+    this._tracks = this._tracks.filter((t) => t !== track);
+  }
   getVideoTracks() {
     return this._tracks.filter((t) => t.kind === "video");
   }
@@ -132,7 +135,7 @@ function fakeVideoTrack() {
       this.stopped = true;
       this.readyState = "ended";
     },
-    addEventListener() {},
+    addEventListener(type, cb) { if (type === "ended") this.end = cb; },
   };
 }
 
@@ -793,6 +796,35 @@ test("a peer's screen and camera, on at once, are told apart by their streams", 
     streams: { screen: null, camera: camera.id },
   });
   assert.deepEqual(seen.at(-1), { peerId: "9", screen: null, camera }, "the screen stopped, the face stays");
+});
+
+test("a restarted share waits for video when the peer reuses an emptied stream", async () => {
+  installMocks();
+  const seen = [];
+  const eng = new AudioEngine();
+  eng.init(SPACE, () => {}, () => {}, undefined, (_, videos) => seen.push(videos.screen));
+  await eng.connect("9", true, "page");
+  const pc = FakePC.instances.at(-1);
+  const first = fakeVideoTrack();
+  const stream = new FakeMediaStream([first]);
+  const label = { kind: "video-mode", mode: "screen", streams: { screen: stream.id, camera: null } };
+  pc.fire("track", { streams: [stream], track: first });
+  await eng.handleSignal("9", label);
+  assert.equal(seen.at(-1), stream);
+
+  await eng.handleSignal("9", { kind: "video-mode", mode: null, streams: { screen: null, camera: null } });
+  stream.removeTrack(first); // renegotiation removes it without ending it
+  await eng.handleSignal("9", label);
+  assert.equal(seen.at(-1), null, "the old empty stream must not open a blank panel");
+
+  const second = fakeVideoTrack();
+  stream.addTrack(second);
+  pc.fire("track", { streams: [stream], track: second });
+  assert.equal(seen.at(-1), stream);
+  first.end();
+  assert.equal(seen.at(-1), stream, "a late end for the old track cannot clear the new one");
+  second.end();
+  assert.equal(seen.at(-1), null);
 });
 
 test("toggleMute acquires the mic and enables the track (the barge-in path)", async () => {
