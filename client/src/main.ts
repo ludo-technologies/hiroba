@@ -97,6 +97,7 @@ import {
   type RestoreResult,
 } from "./auth.js";
 import { boardGeometry, boardOpen } from "./board.js";
+import { bringsNews, unreadNotes } from "./chat.js";
 import {
   isDecor,
   rectContains,
@@ -141,7 +142,8 @@ interface Session {
   chatByWalk: boolean;
   /** We are standing by the board (with hysteresis, see board.ts). */
   nearBoard: boolean;
-  /** The newest message id seen with the chat open; newer ones are unread.
+  /** The newest message id seen with the chat open and the window focused;
+   *  newer ones are unread.
    *  Persisted per space (see `LS_CHAT_SEEN`), so what came in while the app
    *  was closed still counts as new. */
   chatSeenId: number;
@@ -212,6 +214,9 @@ const missedCalls = new Map<string, MissedCall>();
 let missedOrg = "";
 /** The count the Dock / taskbar badge was last set to. */
 let appBadge = 0;
+/** The Dock / taskbar was already asked to point at new chat messages since
+ *  the window lost focus: one alert per absence, the badge counts the rest. */
+let chatAlerted = false;
 
 /** `{ "<orgId>/<spaceId>": <newest message id seen> }`. Note ids are org-wide
  *  and monotonic on the server, so a stored id stays meaningful across
@@ -542,9 +547,9 @@ function setChatOpen(open: boolean, byWalk: boolean, focus = false): void {
   if (open === session.chatOpen) return;
   session.chatOpen = open;
   if (open) {
-    session.chatNewFrom = session.notes?.find((n) => n.id > session!.chatSeenId)?.id ?? null;
+    session.chatNewFrom = unreadNotes(session.notes, session.chatSeenId)[0]?.id ?? null;
     renderChatPanel();
-    markChatRead();
+    syncChatRead();
   } else {
     session.chatNewFrom = null;
   }
@@ -556,21 +561,20 @@ function renderChatPanel(): void {
   ui.renderChat(session.notes, spaceName(session.spaceId), session.chatNewFrom, session.canReact);
 }
 
-/** Everything in the chat so far has been seen: clear the badges. */
-function markChatRead(): void {
-  if (!session?.notes) return;
-  session.chatSeenId = Math.max(session.chatSeenId, ...session.notes.map((n) => n.id));
-  const seen = readChatSeen();
-  seen[chatSeenKey(session)] = session.chatSeenId;
-  localStorage.setItem(LS_CHAT_SEEN, JSON.stringify(seen));
-  updateChatUnread();
-}
-
-function updateChatUnread(): void {
+/** Take the chat as read if it is in front of the user — open, in a focused
+ *  window — and bring the unread badges up to date either way. */
+function syncChatRead(): void {
   if (!session) return;
-  const unread = session.notes?.filter((n) => n.id > session!.chatSeenId).length ?? 0;
+  if (session.notes && session.chatOpen && document.hasFocus()) {
+    session.chatSeenId = Math.max(session.chatSeenId, ...session.notes.map((n) => n.id));
+    const seen = readChatSeen();
+    seen[chatSeenKey(session)] = session.chatSeenId;
+    localStorage.setItem(LS_CHAT_SEEN, JSON.stringify(seen));
+  }
+  const unread = unreadNotes(session.notes, session.chatSeenId).length;
   renderer.setBoardNotes(session.notes === null ? null : unread);
   ui.setChatUnread(unread);
+  syncAppBadge();
 }
 
 /**
@@ -1765,6 +1769,12 @@ function scheduleBillingRecheck(): void {
 // countdown shown since launch has aged.
 window.addEventListener("focus", () => void syncBillingLock());
 
+// A chat left open behind other windows is read on coming back to it.
+window.addEventListener("focus", () => {
+  chatAlerted = false;
+  syncChatRead();
+});
+
 /** The token a new connection should present: a manual (Advanced) token wins,
  *  then a live OAuth session; otherwise guest. Expired sessions are dropped
  *  on the spot so we don't knock on the server with a dead JWT. */
@@ -2430,7 +2440,7 @@ function rebuildRoster(): void {
 
   ui.renderRoster(entries);
   ui.setMissedCalls(missedCalls.size);
-  if (missedCalls.size !== appBadge) void setAppBadge(missedCalls.size);
+  syncAppBadge();
   if (syncAvatarStatuses()) wake();
 }
 
@@ -2754,13 +2764,24 @@ function bindServerMessages(net: HirobaNet): void {
     // Arriving in a space, pick up where we last left its chat: anything
     // newer than that is news, even if it was posted while the app was
     // closed. A space never read shows its whole history as new. With the
-    // chat open, nothing that comes in is news.
+    // chat open in a focused window, nothing that comes in is news.
     const arrived = session.notes === null;
+    const news = bringsNews(session.notes, e.detail.notes);
+    const caughtUp = unreadNotes(session.notes, session.chatSeenId).length === 0;
     session.notes = e.detail.notes;
     session.canReact = e.detail.canReact ?? false;
     if (arrived) session.chatSeenId = readChatSeen()[chatSeenKey(session)] ?? 0;
-    if (session.chatOpen) markChatRead();
-    else updateChatUnread();
+    if (news && !document.hasFocus()) {
+      // Open behind another window: the "new" rule marks where we left off.
+      if (session.chatOpen && caughtUp) {
+        session.chatNewFrom = unreadNotes(session.notes, session.chatSeenId)[0]?.id ?? null;
+      }
+      if (!chatAlerted && !session.dnd) {
+        chatAlerted = true;
+        void requestWindowAttention(UserAttentionType.Informational);
+      }
+    }
+    syncChatRead();
     renderChatPanel();
     const { x, y } = session.input.position;
     updateBoardProximity(x, y);
@@ -3185,8 +3206,15 @@ async function requestWindowAttention(type: UserAttentionType | null): Promise<v
   }
 }
 
-/** Missed calls as the Dock / taskbar badge (0 clears it). Windows has no
- *  badge count and refuses. */
+/** Missed calls and unread chat messages, on the Dock / taskbar badge. */
+function syncAppBadge(): void {
+  const unread = session ? unreadNotes(session.notes, session.chatSeenId).length : 0;
+  const count = missedCalls.size + unread;
+  if (count !== appBadge) void setAppBadge(count);
+}
+
+/** Set the Dock / taskbar badge (0 clears it). Windows has no badge count
+ *  and refuses; there the taskbar flash is the whole alert. */
 async function setAppBadge(count: number): Promise<void> {
   appBadge = count;
   if (!isTauri()) return;
